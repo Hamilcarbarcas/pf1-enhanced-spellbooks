@@ -18,7 +18,7 @@ import {
   saveProfile,
   spellCap,
 } from "../books.mjs";
-import { getBookList, getEntries, getSources, learn, resolveEntries, setEntryMark } from "../sources.mjs";
+import { forget, getBookList, getEntries, getSection, getSources, learn, resolveEntries, setEntryMark } from "../sources.mjs";
 import { MARKS, getActorSpells, getPreparation, planKey, setItemMark, setPreparation } from "../prepare.mjs";
 import { afterApply, clearPending, getPending, setPending } from "../pending.mjs";
 import { chooseMetamagic, getMetamagics, metaLabels, metaLevels } from "../metamagic.mjs";
@@ -44,6 +44,8 @@ const MARK_NAMES = Object.keys(MARKS);
 
 /** Plan key of a marked spell on the actor, which has no list entry. */
 const grantedKey = (itemId) => `item:${itemId}`;
+/** One spell, whatever slot or rule its lines are staged under. */
+const spellId = (line) => (line.granted ? grantedKey(line.itemId) : line.uuid);
 /** The picker's choice for spells that need no spellbook: held in memory, or granted. */
 const LOOSE = "none";
 
@@ -74,6 +76,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       markLine: PrepareWindow.#markLine,
       markDefault: PrepareWindow.#markDefault,
       favor: PrepareWindow.#favor,
+      unfavor: PrepareWindow.#unfavor,
       expand: PrepareWindow.#expand,
       view: PrepareWindow.#view,
       browse: PrepareWindow.#browse,
@@ -361,7 +364,9 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     // Left: the staged loadout, on every level the book can cast.
     const planned = new Map();
     const plannedCount = new Map();
+    const totals = this.#spellTotals();
     for (const [key, line] of this.#plan) {
+      const max = this.#maxPrepared(line);
       // An ordinary slot's cost follows the rules as they stand now.
       const entry = line.granted ? null : this.#lookup(line.uuid);
       if (entry && line.slot !== SLOT.special) line.cost = costOf(rules, entry);
@@ -374,6 +379,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         metaLabels: metaLabels(line.meta, this.#metamagics),
         costly: line.cost > 1,
         atCap: line.count >= this.#cap,
+        overMax: max !== null && totals.get(spellId(line)) > max,
+        maxTip: max !== null ? t("PF1ESB.Prep.MaxPrepared", { n: max }) : "",
         // A spell already on the actor can be added to but not reduced while filling.
         fixed: floors.has(key),
         atFloor: line.count <= (floors.get(key)?.count ?? 0),
@@ -472,7 +479,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const shown = loose
       ? known.filter((entry) => entry.memory)
       : this.#source
-        ? known.filter((entry) => entry.sourceId === this.#source)
+        ? known.filter((entry) => entry.pickId === this.#source)
         : known;
     const ownership = (source) => t(source.own ? "PF1ESB.Book.Own" : "PF1ESB.Book.Borrowed");
     const grantsShown = !this.#source || loose ? grants : [];
@@ -516,7 +523,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
             ...granted,
             ...entries.map((entry) => {
               const cost = costOf(rules, entry);
-              return withPlanned(`${entry.uuid}|`, entry, { cost, costly: cost > 1, offList: entry.onList === false });
+              // A favored spell can be taken off the list from here as well.
+              return withPlanned(`${entry.uuid}|`, entry, { cost, costly: cost > 1, offList: entry.onList === false, unfavorable: this.#open });
             }),
           ],
         };
@@ -735,6 +743,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     } else {
       this.#plan.set(key, { ...fresh, count: 1 });
     }
+    this.#warnMax(this.#plan.get(key));
     this.#changed();
   }
 
@@ -742,9 +751,32 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const line = this.#plan.get(key);
     if (!line) return;
     const next = Math.min(this.#cap, Math.max(this.#floor(key), Math.floor(Number(count) || 0)));
+    const raised = next > line.count;
     if (next === 0) this.#plan.delete(key);
     else line.count = next;
+    if (raised) this.#warnMax(line);
     this.#changed();
+  }
+
+  /** A spell's `maxPrepared` dictionary flag, or null. §29 */
+  #maxPrepared(line) {
+    const spell = line.granted ? this.#actor.items.get(line.itemId) : fromUuidSync(line.uuid);
+    const n = Math.floor(Number(spell?.getItemDictionaryFlag?.("maxPrepared")));
+    return n > 0 ? n : null;
+  }
+
+  /** Staged count per spell, over every slot kind and rule. */
+  #spellTotals() {
+    const totals = new Map();
+    for (const line of this.#plan.values()) totals.set(spellId(line), (totals.get(spellId(line)) ?? 0) + line.count);
+    return totals;
+  }
+
+  /** Warn, don't block, when staging takes a spell over its cap. §29 */
+  #warnMax(line) {
+    const max = line ? this.#maxPrepared(line) : null;
+    if (max === null || this.#spellTotals().get(spellId(line)) <= max) return;
+    ui.notifications.warn(t("PF1ESB.Prep.OverMax", { name: line.name, n: max }));
   }
 
   #changed() {
@@ -835,7 +867,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     const entry = this.#known.get(row.dataset.uuid);
     // The mark is kept on the list the spell comes from.
-    const list = entry?.sourceId ? getSources(this.#actor).find((item) => item.id === entry.sourceId) : this.#list.target;
+    const item = entry?.sourceId ? getSources(this.#actor).find((source) => source.id === entry.sourceId) : null;
+    const list = item ? getSection(item, entry.sectionId)?.list : this.#list.target;
     if (entry && list) await setEntryMark(list, entry.id, mark, !entry[mark]);
   }
 
@@ -844,6 +877,17 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const uuid = target.closest("[data-uuid]")?.dataset.uuid;
     if (!this.#open || !uuid || this.#known.has(uuid)) return;
     await learn(this.#list.target, uuid).catch((err) => console.error(LOG, "adding a favored spell failed", err));
+  }
+
+  /** Take a spell off the favored list. A staged preparation of it stays staged. */
+  static async #unfavor(event, target) {
+    const entry = this.#known.get(target.closest("[data-uuid]")?.dataset.uuid);
+    if (!this.#open || !entry?.id || !this.#actor.isOwner) return;
+    const confirmed = await DialogV2.confirm({
+      window: { title: "PF1ESB.Book.ForgetTitle" },
+      content: `<p>${t("PF1ESB.Book.ForgetBody", { spell: esc(entry.name), book: esc(t("PF1ESB.Book.Favored")) })}</p>`,
+    });
+    if (confirmed) await forget(this.#list.target, entry.id).catch((err) => console.error(LOG, "removing a favored spell failed", err));
   }
 
   static #expand(event, target) {

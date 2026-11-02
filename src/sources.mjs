@@ -6,6 +6,7 @@
 import { ACCESS, MODULE_ID, SOURCE_SUBTYPE } from "./const.mjs";
 import { traitsOf } from "./rules.mjs";
 import {
+  bookData,
   bookOverride,
   getConfig,
   getManagedBooks,
@@ -84,6 +85,116 @@ export async function setSourceConfig(item, key, value) {
   return item.update({ [`flags.${MODULE_ID}.${FLAG}.${key}`]: value });
 }
 
+/** The section kept at the root of the item's flag, as before sections existed. §28.2 */
+export const MAIN_SECTION = "main";
+
+const cleanTag = (value) => (typeof value === "string" ? value.trim() : "");
+const cleanLevel = (value) => {
+  const level = value == null || value === "" ? NaN : Math.floor(Number(value));
+  return Number.isFinite(level) ? Math.clamp(level, 0, 9) : 9;
+};
+
+/**
+ * A spellbook's sections, one per class, the main one first. Each is
+ * `{ id, class, maxLevel, main, list }`, `list` a `{ doc, path }` list. §28.2
+ */
+export function getSections(item) {
+  if (!isSource(item)) return [];
+  const flag = flagOf(item);
+  const root = `flags.${MODULE_ID}.${FLAG}`;
+  const main = { id: MAIN_SECTION, class: cleanTag(flag.class), maxLevel: cleanLevel(flag.maxLevel), main: true, list: { doc: item, path: root } };
+  const added = Object.entries(flag.sections ?? {})
+    .filter(([, section]) => section && cleanTag(section.class))
+    .map(([id, section]) => ({
+      id,
+      class: cleanTag(section.class),
+      maxLevel: cleanLevel(section.maxLevel),
+      main: false,
+      list: { doc: item, path: `${root}.sections.${id}` },
+    }));
+  return [main, ...added];
+}
+
+/** One section by id, or null. */
+export function getSection(item, sectionId) {
+  return getSections(item).find((section) => section.id === (sectionId || MAIN_SECTION)) ?? null;
+}
+
+/** The section written for a class: the one naming it, else a blank main one. */
+export function sectionFor(item, tag) {
+  const sections = getSections(item);
+  return sections.find((section) => !!tag && section.class === tag) ?? (sections[0] && !sections[0].class ? sections[0] : null);
+}
+
+/** Add a section for a class. Refused (null) for a blank class, one already there, or a blank main section. */
+export async function addSection(item, tag, entries = {}) {
+  const cls = cleanTag(tag);
+  const sections = getSections(item);
+  if (!cls || !sections[0]?.class || sections.some((section) => section.class === cls)) return null;
+  const id = foundry.utils.randomID();
+  await item.update({ [`flags.${MODULE_ID}.${FLAG}.sections.${id}`]: { class: cls, maxLevel: 9, entries } });
+  return id;
+}
+
+export async function removeSection(item, sectionId) {
+  if (!sectionId || sectionId === MAIN_SECTION) return;
+  return item.update({ [`flags.${MODULE_ID}.${FLAG}.sections.-=${sectionId}`]: null });
+}
+
+/** Store a section's class or highest level. An added section's class can't be blank or taken. */
+export async function setSectionConfig(item, sectionId, key, value) {
+  if (!sectionId || sectionId === MAIN_SECTION) return setSourceConfig(item, key, value);
+  if (key === "class") {
+    const cls = cleanTag(value);
+    if (!cls || getSections(item).some((section) => section.id !== sectionId && section.class === cls)) return null;
+    value = cls;
+  }
+  return item.update({ [`flags.${MODULE_ID}.${FLAG}.sections.${sectionId}.${key}`]: value });
+}
+
+/**
+ * Give a class its own section of a spellbook: take a blank main section, else add
+ * one. `copyMain` fills a new section with the main one's entries. §28.5
+ *
+ * @returns {Promise<string|null>} The section's id.
+ */
+export async function claimSection(item, tag, { copyMain = false } = {}) {
+  const cls = cleanTag(tag);
+  if (!isSource(item) || !cls) return null;
+  const found = sectionFor(item, cls);
+  if (found?.class) return found.id;
+  if (found) {
+    await setSourceConfig(item, "class", cls);
+    return found.id;
+  }
+  const entries = {};
+  if (copyMain) {
+    for (const entry of getEntries(getSections(item)[0].list)) {
+      entries[foundry.utils.randomID()] = { uuid: entry.uuid, name: entry.name, combat: entry.combat, quick: entry.quick };
+    }
+  }
+  return addSection(item, cls, entries);
+}
+
+/** Every section's spells, resolved for that section's class. */
+async function resolveSections(item) {
+  const out = [];
+  for (const section of getSections(item)) {
+    out.push({ section, resolved: await resolveEntries(getEntries(section.list), section.class) });
+  }
+  return out;
+}
+
+/** Pages every section of a spellbook takes together. §28.3 */
+export async function itemPagesUsed(item) {
+  const cfg = getSourceConfig(item);
+  let used = 0;
+  for (const { resolved } of await resolveSections(item)) {
+    used += pagesUsed(resolved.filter((entry) => !entry.missing), cfg.pageCost);
+  }
+  return used;
+}
+
 /** Pages a list of resolved entries takes. Per level, a cantrip still takes one. */
 export function pagesUsed(resolved, pageCost) {
   return resolved.reduce((sum, entry) => sum + spellPages(entry.level, pageCost), 0);
@@ -107,12 +218,17 @@ export function bookValue(resolved, pageCost, base = 0) {
 }
 
 /**
- * Whether a book may use a source item: the item names no class, or names one whose
- * spellbooks the book's class reads. §16.1
+ * The sections of a source item a book may use: blank ones, and ones written for a
+ * class whose spellbooks the book's class reads. §16.1, §28.4
  */
+export function readableSections(actor, bookId, item) {
+  const tags = readableTags(actor, bookId);
+  return getSections(item).filter((section) => !section.class || tags.includes(section.class));
+}
+
+/** Whether a book may use a source item: some section of it is readable. */
 export function isEligible(actor, bookId, item) {
-  const wanted = getSourceConfig(item).class;
-  return !wanted || readableTags(actor, bookId).includes(wanted);
+  return readableSections(actor, bookId, item).length > 0;
 }
 
 /** The source items on an actor that a book may use. */
@@ -201,15 +317,26 @@ export function getBookList(actor, bookId) {
     return { kind: "favored", target: favoredList(actor, bookId), item: null, available: true };
   }
   const item = getPrimary(actor, bookId);
-  return { kind: "source", target: item, item, available: !!item && isAvailable(item) };
+  // The book's own section of the item, not the whole item. §28.4
+  const section = item ? sectionFor(item, bookData(actor, bookId)?.class ?? "") : null;
+  return { kind: "source", target: section?.list ?? null, item, section, available: !!item && isAvailable(item) };
 }
 
-/** Make an item a book's own source. `null` clears it. */
+/** Whether an item names an owner who isn't this actor. */
+function ownedElsewhere(actor, item) {
+  const cfg = getSourceConfig(item);
+  if (!cfg.owner && !cfg.ownerId) return false;
+  if (cfg.ownerId && cfg.ownerId === actor?.id) return false;
+  return cfg.owner.toLowerCase() !== String(actor?.name ?? "").trim().toLowerCase();
+}
+
+/** Make an item a book's own source, claiming a section of it for the book's class. `null` clears it. §28.5 */
 export async function setPrimary(actor, bookId, item) {
   let key = null;
   if (item) {
     if (!isSource(item) || item.actor !== actor) throw new Error("Not a spellbook item on this actor.");
     key = await ensureKey(item);
+    if (!ownedElsewhere(actor, item)) await claimSection(item, bookData(actor, bookId)?.class ?? "");
   }
   await actor.update({ [`flags.${MODULE_ID}.books.${bookId}.primary`]: key });
   return key;
@@ -240,13 +367,11 @@ export async function learn(target, uuids) {
   const added = [];
   const refused = [];
 
-  // A book with a page count holds no more than fits. §23
+  // A book with a page count holds no more than fits, every section counted. §23, §28.3
   const cfg = item ? getSourceConfig(item) : null;
+  const tag = item ? getSections(item).find((section) => section.list.path === list.path)?.class ?? "" : "";
   let room = Infinity;
-  if (cfg?.type === SOURCE_TYPE.book && cfg.pages > 0) {
-    const held = (await resolveEntries(getEntries(list), cfg.class)).filter((entry) => !entry.missing);
-    room = cfg.pages - pagesUsed(held, cfg.pageCost);
-  }
+  if (cfg?.type === SOURCE_TYPE.book && cfg.pages > 0) room = cfg.pages - (await itemPagesUsed(item));
 
   for (const uuid of [uuids].flat()) {
     const doc = await fromUuid(uuid).catch(() => null);
@@ -256,7 +381,7 @@ export async function learn(target, uuids) {
       continue;
     }
     if (have.has(doc.uuid)) continue;
-    const need = Number.isFinite(room) ? spellPages(spellLevelFor(doc, cfg.class), cfg.pageCost) : 0;
+    const need = Number.isFinite(room) ? spellPages(spellLevelFor(doc, tag), cfg.pageCost) : 0;
     if (need > room) {
       refused.push({ uuid, reason: "noRoom" });
       continue;
@@ -270,7 +395,7 @@ export async function learn(target, uuids) {
   }
 
   if (added.length) {
-    if (item && !sourceKey(item)) update[`${list.path}.key`] = foundry.utils.randomID();
+    if (item && !sourceKey(item)) update[`flags.${MODULE_ID}.${FLAG}.key`] = foundry.utils.randomID();
     await list.doc.update(update);
   }
   return { added, refused };
@@ -355,7 +480,8 @@ export async function syncValue(item) {
     base = Math.max(0, Number(item.system?.price) || 0);
     update[`flags.${MODULE_ID}.${FLAG}.baseValue`] = base;
   }
-  const held = (await resolveEntries(getEntries(item), cfg.class)).filter((entry) => !entry.missing);
+  // Every section's spells, each at its own class's level. §28.3
+  const held = (await resolveSections(item)).flatMap(({ resolved }) => resolved.filter((entry) => !entry.missing));
   const price = Math.round(bookValue(held, cfg.pageCost, base) * 100) / 100;
   if (price !== Number(item.system?.price)) update["system.price"] = price;
   if (Object.keys(update).length) await item.update(update);
@@ -363,7 +489,7 @@ export async function syncValue(item) {
 
 /** Keep spellbook prices current as their spells and settings change. */
 export function registerValueSync() {
-  const watched = ["entries", "pageCost", "baseValue", "type", "class"];
+  const watched = ["entries", "pageCost", "baseValue", "type", "class", "sections"];
   Hooks.on("updateItem", (item, changes, options, userId) => {
     if (userId !== game.user.id || !isSource(item)) return;
     const changed = changes?.flags?.[MODULE_ID]?.[FLAG];

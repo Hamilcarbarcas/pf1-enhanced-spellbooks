@@ -26,6 +26,13 @@ import {
   setEntryMark,
   setPrimary,
   setSourceConfig,
+  addSection,
+  claimSection,
+  getSection,
+  getSections,
+  removeSection,
+  sectionFor,
+  setSectionConfig,
 } from "./sources.mjs";
 import {
   getPreparation,
@@ -45,11 +52,13 @@ import { getGroups, getRules, getSubs, readRules, readSubs, ruleList, subList } 
 import { castBySubstitution, castFlexible, flexOptions, sacrificeOptions } from "./substitute.mjs";
 import { applyMetamagic, castWithMetamagic, getMetamagics, helpers, readMetamagic, saveMetamagic } from "./metamagic.mjs";
 import {
+  borrowedSections,
   borrowedSources,
   getChecks,
   getPool,
   isBorrowed,
   isOwn,
+  ownSection,
   knownIndex,
   knownList,
   memoryList,
@@ -93,6 +102,21 @@ export const api = {
   forget,
   setEntryMark,
   setItemMark,
+  /**
+   * One spellbook, several classes. §28
+   * - `getSections(item)`: `[{ id, class, maxLevel, main, list }]`; `list` goes to
+   *   `getEntries`, `learn`, and `forget`.
+   * - `sectionFor(item, tag)`, `getSection(item, id)`: one section, or null.
+   * - `addSection(item, tag)`, `removeSection(item, id)`, `setSectionConfig(item, id, key, value)`.
+   * - `claimSection(item, tag)`: give a class its own section, as choosing the book does.
+   */
+  getSections,
+  getSection,
+  sectionFor,
+  addSection,
+  removeSection,
+  setSectionConfig,
+  claimSection,
 
   getPreparation,
   getSpecialCandidates,
@@ -142,7 +166,8 @@ export const api = {
   /**
    * Memory and borrowed spellbooks. §21
    * - `getPool(actor, bookId)`: everything the book can prepare now, and from where.
-   * - `isOwn` / `isBorrowed(actor, bookId, item)`: whose a spellbook is.
+   * - `isOwn` / `isBorrowed(actor, bookId, item, sectionId?)`: whose a spellbook is.
+   *   `ownSection` / `borrowedSections(actor, bookId, item)`: the same, by section. §28.4
    * - `getChecks(item, actor)`, `setCheck(item, actor, entryId, value)`: a reader's
    *   Spellcraft results on a borrowed spellbook's spells.
    * - `resetChecks(actor, item?)`: forget them, on one spellbook or on all the actor
@@ -152,6 +177,8 @@ export const api = {
   getPool,
   isOwn,
   isBorrowed,
+  ownSection,
+  borrowedSections,
   setOwner,
   /**
    * Known spells: what a borrowed spellbook may serve. `knownList(actor, bookId)` is the

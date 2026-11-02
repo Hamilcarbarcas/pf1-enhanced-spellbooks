@@ -6,6 +6,10 @@ matching each release tag.
 ## [Unreleased]
 
 ### Added
+- **Remove a favored spell from the Prepare Spells window**: a trash icon on each favored
+  spell's row takes it off the list, after a confirm.
+- **Prepared-count cap**: a spell's `maxPrepared` dictionary flag makes the Prepare Spells
+  window warn, and mark the spell, when it is prepared more times than that.
 - **Spellbook** setting on the class feature that grants a class's spellbook through PF1 Enhanced
   Links (or, for a class with spellcasting of its own, in its Spellcasting block): None, Learned
   (spellbook item), or Whole class list. It applies to player characters with that class.
@@ -97,6 +101,11 @@ matching each release tag.
 - API at `game.modules.get("pf1-enhanced-spellbooks").api` for reading a book's settings and
   slots, adding and removing spells in a spellbook item, reading and setting a book's prepared
   spells, and opening both windows.
+- **Add class** on a spellbook item: one book can hold spells for several classes. Each class
+  keeps its own list and highest spell level, and the classes share the pages. A class reads
+  another class's list in the book only if it could read that class's spellbooks.
 
 ### Changed
 - The spellbook item's **Spellbook** settings section moved from the Details tab to the Advanced tab (shared sheet kit 1.7.0).
+- Two classes that choose the same spellbook item no longer share one list: choosing a book
+  written for another class adds a section for the new class.

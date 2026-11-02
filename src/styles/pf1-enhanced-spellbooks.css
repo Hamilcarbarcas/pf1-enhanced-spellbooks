@@ -899,3 +899,29 @@
   width: auto;
   padding: 0.15rem 1rem;
 }
+
+/* A spellbook written for several classes (DESIGN.md §28.6): a heading per class on its
+   Spells tab, and a row per added class in its settings. */
+.pfesb-spells-tab .pfesb-spells-section-head {
+  column-span: all;
+  margin: 0.4rem 0 0.2rem;
+  font-size: var(--font-size-14);
+}
+
+.pfesb-source .pfesb-source-section .form-fields input[data-section-key="class"] {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.pfesb-source .pfesb-source-section .form-fields input[data-section-key="maxLevel"] {
+  flex: 0 0 3rem;
+  width: 3rem;
+}
+
+.pfesb-source .pfesb-source-section .form-fields .pfesb-source-remove-section {
+  flex: 0 0 2rem;
+  width: 2rem;
+  min-width: 0;
+  padding: 0;
+}

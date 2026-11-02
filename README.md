@@ -101,8 +101,17 @@ spell level × 10 × the pages it takes for every other spell. The first time it
 it takes the price the item already has as its empty value, so check that field on a spellbook
 that was priced by hand.
 
+**One book for several classes.** Press **Add class** under the settings to write a second class's
+spells into the same book, such as an alchemist's formulae in a wizard's spellbook. Set the book's
+**Class** first. Each added class gets its own **Also written for** row with its own highest
+spell level, and a trash button that removes that class and its spells. Each class keeps its own
+list of spells, as if it had a book of its own. The pages are shared: a spell written for two
+classes takes its pages twice and adds to the price twice. A class reads another class's spells
+in the book only if it could read that class's spellbook. For example, an alchemist can read the
+wizard spells as a borrowed spellbook, but a wizard can't read the alchemist's formulae.
+
 The item's **Spells** tab lists what the book holds, level by level, with its type, spell count,
-and pages used.
+and pages used. A book written for several classes lists each class under its own heading.
 
 A spellbook on a character can be opened from the book icon on its inventory row, or from **Open
 Spellbook** on its Spells tab. Either opens the book for the character's class. If more than one
@@ -110,7 +119,8 @@ of their classes can use the book, it asks which.
 
 Choose which item is a class's own spellbook with **Spellbook item**, in that class's settings on
 the Spells tab (the gears). An item opened from its own sheet can also be made the class's
-spellbook from the window.
+spellbook from the window. Choosing a book that is written for another class adds a section for
+this class, so two classes that choose the same book never share one list.
 
 ## The Spells tab
 
@@ -146,7 +156,8 @@ Every spell level has a heading. A level the class can't cast yet is greyed, and
 carry a warning icon.
 
 When the character has more than one spellbook the class can read, the name at the top is a
-dropdown of them, each marked as yours, borrowed, or not carried.
+dropdown of them, each marked as yours, borrowed, or not carried. A book written for several
+classes is listed once for each class the reader can use, with the class after its name.
 
 ## Favored spells
 
@@ -162,6 +173,8 @@ also prepare any spell straight from the system's spell browser:
 - Drop a spell on the prepared side to prepare it, or on the favored side to add it to the list.
 - A spell that is not on the class's list can still be prepared, with a warning.
 - A prepared spell that is not in the favored list has a star on its row, which adds it.
+- The trash icon on a favored spell's row removes it from the list, here or in the Favored
+  Spells window. A preparation of it already staged stays staged.
 - Tick **Favor spells when prepared**, in the class's settings on the Spells tab (the gears), to
   have **Apply** add every spell prepared from outside the favored list to it.
 
@@ -178,6 +191,9 @@ gives the extra room to the spellbook, which flows into more columns.
   prepares each spell once, like the arcanist, has no count.
 - Each level shows how many slots are used out of how many the character has. Going over is
   marked, not prevented.
+- A spell with a `maxPrepared` dictionary flag on its Advanced tab, such as `2`, warns when it
+  is prepared more times than that, and is marked on the left. It is not prevented. The flag is
+  read from spells on the character and in the world, not from compendium entries.
 - Nothing changes on the character until **Apply**. **Clear** empties the prepared side, and
   **Reset** returns it to what the character has prepared now.
 

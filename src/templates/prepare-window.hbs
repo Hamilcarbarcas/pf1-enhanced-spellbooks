@@ -19,19 +19,20 @@
   </div>
   <span class="pfesb-col-act">
     {{#if @root.editable}}
+    {{#unless @root.single}}
+    <a class="pfesb-row-control{{#if atCap}} pfesb-disabled{{/if}}" data-action="increase"><i class="fa-solid fa-plus"></i></a>
+    <input type="number" class="{{@root.m}}-count" value="{{count}}" min="0" step="1">
+    <a class="pfesb-row-control{{#if atFloor}}{{#if fixed}} pfesb-disabled{{/if}}{{/if}}" data-action="decrease"><i class="fa-solid fa-minus"></i></a>
+    {{/unless}}
     {{#if fixed}}
     <i class="fa-solid fa-lock pfesb-row-lock" data-tooltip="PF1ESB.Prep.Fixed"></i>
     {{else}}
     <a class="pfesb-row-control" data-action="remove" data-tooltip="PF1ESB.Prep.Remove"><i class="fa-solid fa-xmark"></i></a>
     {{/if}}
-    {{#unless @root.single}}
-    <a class="pfesb-row-control{{#if atFloor}}{{#if fixed}} pfesb-disabled{{/if}}{{/if}}" data-action="decrease"><i class="fa-solid fa-minus"></i></a>
-    <input type="number" class="{{@root.m}}-count" value="{{count}}" min="0" step="1">
-    <a class="pfesb-row-control{{#if atCap}} pfesb-disabled{{/if}}" data-action="increase"><i class="fa-solid fa-plus"></i></a>
-    {{/unless}}
     {{/if}}
   </span>
   <span class="pfesb-col-info">
+    {{#if overMax}}<i class="fa-solid fa-triangle-exclamation pfesb-over" data-tooltip="{{maxTip}}"></i>{{/if}}
     {{#if costly}}<span class="pfesb-row-cost" data-tooltip="PF1ESB.Prep.Cost">&times;{{cost}}</span>{{/if}}
     {{#unless @root.editable}}<span class="pfesb-row-times">{{count}}</span>{{/unless}}
   </span>
@@ -73,6 +74,7 @@
   <span class="pfesb-col-tools">
     <a class="pfesb-row-control" data-action="view" data-tooltip="PF1ESB.Book.Edit"><i class="fa-solid fa-edit"></i></a>
     {{#if @root.editable}}{{#unless rule}}{{> marks action="markDefault"}}{{/unless}}{{/if}}
+    {{#if @root.editable}}{{#if unfavorable}}<a class="pfesb-row-control" data-action="unfavor" data-tooltip="PF1ESB.Prep.Unfavor"><i class="fa-solid fa-trash"></i></a>{{/if}}{{/if}}
   </span>
 </li>
 {{/inline}}

@@ -79,7 +79,7 @@
             {{#if written}}
             <i class="fa-solid fa-book pfesb-written-icon" data-tooltip="{{writtenTip}}"></i>
             {{else}}
-            <a class="pfesb-row-control" data-action="forget" data-tooltip="PF1ESB.Book.Forget"><i class="fa-solid fa-trash"></i></a>
+            <a class="pfesb-row-control" data-action="forget" data-tooltip="{{@root.forgetTip}}"><i class="fa-solid fa-trash"></i></a>
             {{/if}}
             {{/if}}
           </li>
@@ -99,7 +99,7 @@
           <li class="pfesb-row pfesb-missing" data-entry="{{id}}" data-uuid="{{uuid}}" data-name="{{name}}">
             <span class="pfesb-row-name">{{name}}</span>
             {{#if @root.editable}}
-            <a class="pfesb-row-control" data-action="forget" data-tooltip="PF1ESB.Book.Forget"><i class="fa-solid fa-trash"></i></a>
+            <a class="pfesb-row-control" data-action="forget" data-tooltip="{{@root.forgetTip}}"><i class="fa-solid fa-trash"></i></a>
             {{/if}}
           </li>
           {{/each}}

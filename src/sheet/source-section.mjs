@@ -7,11 +7,16 @@ import { CSS, LOG } from "../const.mjs";
 import {
   PAGE_COST,
   SOURCE_TYPE,
+  addSection,
   getEntries,
+  getSection,
+  getSections,
   getSourceConfig,
   isSource,
   pagesUsed,
+  removeSection,
   resolveEntries,
+  setSectionConfig,
   setSourceConfig,
 } from "../sources.mjs";
 import { setOwner } from "../borrow.mjs";
@@ -23,6 +28,7 @@ const M = `${CSS}source`;
 const TAB = `${CSS}spells`;
 const t = (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localize(key));
 const esc = (text) => foundry.utils.escapeHTML(String(text ?? ""));
+const { DialogV2 } = foundry.applications.api;
 
 /** The primary tab each open sheet was last on. */
 const lastTab = new WeakMap();
@@ -50,6 +56,8 @@ function injectConfig(app, tab) {
     ...(item.actor?.itemTypes?.class ?? []).map((c) => c.system.tag),
   ]);
   const listId = `${M}-classes-${app.appId}`;
+  // Further classes the book is written for, each its own list. §28.6
+  const added = getSections(item).filter((part) => !part.main);
   const costOption = (value, key) =>
     `<option value="${value}"${cfg.pageCost === value ? " selected" : ""}>${esc(t(key))}</option>`;
 
@@ -92,6 +100,33 @@ function injectConfig(app, tab) {
           <input type="number" data-key="maxLevel" value="${cfg.maxLevel}" min="0" max="9" step="1"${dis}>
         </div>
       </div>
+      ${added
+        .map(
+          (part) => `
+      <div class="form-group ${M}-section" data-section="${esc(part.id)}">
+        <label data-tooltip="PF1ESB.Source.SectionHint">${esc(t("PF1ESB.Source.SectionLabel"))}</label>
+        <div class="form-fields">
+          <input type="text" data-section-key="class" value="${esc(part.class)}" list="${listId}"${dis}>
+          <input type="number" data-section-key="maxLevel" value="${part.maxLevel}" min="0" max="9" step="1"
+            data-tooltip="PF1ESB.Source.MaxLevel"${dis}>
+          <button type="button" class="${M}-remove-section" data-tooltip="PF1ESB.Source.RemoveSection"${dis}><i class="fa-solid fa-trash" inert></i></button>
+        </div>
+      </div>`
+        )
+        .join("")}
+      ${
+        app.isEditable
+          ? `
+      <div class="form-group">
+        <label></label>
+        <div class="form-fields">
+          <button type="button" class="${M}-add-section"${cfg.class ? "" : ' disabled data-tooltip="PF1ESB.Source.AddSectionHint"'}>
+            <i class="fa-solid fa-plus" inert></i> ${esc(t("PF1ESB.Source.AddSection"))}
+          </button>
+        </div>
+      </div>`
+          : ""
+      }
       ${
         isBook
           ? `
@@ -141,6 +176,56 @@ function injectConfig(app, tab) {
     });
   }
 
+  for (const field of section.querySelectorAll("[data-section-key]")) {
+    field.addEventListener("change", async (event) => {
+      event.stopPropagation();
+      const sectionId = field.closest("[data-section]").dataset.section;
+      const key = field.dataset.sectionKey;
+      const value = key === "maxLevel" ? (field.value === "" ? 9 : Math.clamp(Math.floor(Number(field.value) || 0), 0, 9)) : field.value;
+      const done = await setSectionConfig(item, sectionId, key, value).catch((err) => {
+        console.error(LOG, "saving a spellbook section failed", err);
+        return null;
+      });
+      if (done === null && key === "class") {
+        ui.notifications.warn("PF1ESB.Source.SectionRefused", { localize: true });
+        field.value = getSection(item, sectionId)?.class ?? "";
+      }
+    });
+  }
+
+  section.querySelector(`.${M}-add-section`)?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    const tag = await DialogV2.prompt({
+      window: { title: "PF1ESB.Source.AddSection" },
+      content: `<div class="form-group"><label>${esc(t("PF1ESB.Source.Class"))}</label>
+        <div class="form-fields"><input type="text" name="tag" list="${listId}-add" autofocus>
+        <datalist id="${listId}-add">${[...tags].sort().map((tag) => `<option value="${esc(tag)}">`).join("")}</datalist></div></div>`,
+      ok: { callback: (event, button) => button.form.elements.tag.value.trim() },
+      rejectClose: false,
+    });
+    if (!tag) return;
+    const id = await addSection(item, tag).catch((err) => console.error(LOG, "adding a spellbook section failed", err));
+    if (!id) ui.notifications.warn("PF1ESB.Source.SectionRefused", { localize: true });
+  });
+
+  for (const button of section.querySelectorAll(`.${M}-remove-section`)) {
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const part = getSection(item, button.closest("[data-section]").dataset.section);
+      if (!part) return;
+      const count = getEntries(part.list).length;
+      if (count) {
+        const confirmed = await DialogV2.confirm({
+          window: { title: "PF1ESB.Source.RemoveSection" },
+          content: `<p>${esc(t("PF1ESB.Source.RemoveSectionBody", { cls: className(item, part.class), count, name: item.name }))}</p>`,
+          rejectClose: false,
+        });
+        if (!confirmed) return;
+      }
+      removeSection(item, part.id).catch((err) => console.error(LOG, "removing a spellbook section failed", err));
+    });
+  }
+
   section.querySelector(`.${M}-mine`)?.addEventListener("click", (event) => {
     event.preventDefault();
     setOwner(item, item.actor.name).catch((err) => console.error(LOG, "saving a spellbook's owner failed", err));
@@ -150,7 +235,7 @@ function injectConfig(app, tab) {
     key: "source",
     marker: M,
     configured: true,
-    badge: getEntries(item).length || "",
+    badge: getSections(item).reduce((sum, part) => sum + getEntries(part.list).length, 0) || "",
     title: t("PF1ESB.Source.Toggle"),
   });
 }
@@ -164,14 +249,11 @@ async function injectTab(app, root) {
   if (!nav || !body || !after) return;
 
   const cfg = getSourceConfig(item);
-  const resolved = await resolveEntries(getEntries(item), cfg.class);
+  const sections = getSections(item);
+  const parts = [];
+  for (const part of sections) parts.push({ part, resolved: await resolveEntries(getEntries(part.list), part.class) });
   // The sheet may have been redrawn or closed while the indexes loaded.
   if (!root.isConnected || nav.querySelector(`a[data-tab="${TAB}"]`)) return;
-
-  const found = resolved.filter((entry) => !entry.missing);
-  const missing = resolved.filter((entry) => entry.missing);
-  const groups = new Map(groupByLevel(found).map((group) => [group.level, group.entries]));
-  const top = Math.max(cfg.maxLevel, ...groups.keys());
 
   const row = (entry) => `
     <li class="${CSS}row${entry.missing ? ` ${CSS}missing` : ""}">
@@ -187,11 +269,22 @@ async function injectTab(app, root) {
       ${entries.length ? `<ol class="${CSS}level-rows">${entries.map(row).join("")}</ol>` : ""}
     </div>`;
 
+  // One block per class the book is written for, headed when there is more than one. §28.6
   let levels = "";
-  for (let n = 0; n <= top; n++) levels += level(levelLabel(n), groups.get(n) ?? []);
-  if (missing.length) levels += level(t("PF1ESB.Book.MissingGroup"), missing);
+  let used = 0;
+  let total = 0;
+  for (const { part, resolved } of parts) {
+    const found = resolved.filter((entry) => !entry.missing);
+    const missing = resolved.filter((entry) => entry.missing);
+    const groups = new Map(groupByLevel(found).map((group) => [group.level, group.entries]));
+    const top = Math.max(part.maxLevel, ...groups.keys());
+    used += pagesUsed(found, cfg.pageCost);
+    total += resolved.length;
+    if (parts.length > 1) levels += `<h3 class="${TAB}-section-head">${esc(className(item, part.class))}</h3>`;
+    for (let n = 0; n <= top; n++) levels += level(levelLabel(n), groups.get(n) ?? []);
+    if (missing.length) levels += level(t("PF1ESB.Book.MissingGroup"), missing);
+  }
 
-  const used = pagesUsed(found, cfg.pageCost);
   const pages = cfg.pages ? t("PF1ESB.Book.PagesOf", { used, total: cfg.pages }) : String(used);
 
   const link = document.createElement("a");
@@ -207,8 +300,8 @@ async function injectTab(app, root) {
   panel.dataset.tab = TAB;
   panel.innerHTML = `
     <div class="${CSS}book-facts">
-      <span><strong>${esc(t("PF1ESB.Book.Type"))}</strong> ${esc(className(item, cfg.class))}</span>
-      <span><strong>${esc(t("PF1ESB.Book.Spells"))}</strong> ${resolved.length}</span>
+      <span><strong>${esc(t("PF1ESB.Book.Type"))}</strong> ${esc(sections.map((part) => className(item, part.class)).join(", "))}</span>
+      <span><strong>${esc(t("PF1ESB.Book.Spells"))}</strong> ${total}</span>
       <span class="${cfg.pages && used > cfg.pages ? `${CSS}over` : ""}"><strong>${esc(t("PF1ESB.Book.Pages"))}</strong> ${esc(pages)}</span>
     </div>
     ${

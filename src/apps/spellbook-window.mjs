@@ -14,10 +14,12 @@ import {
   getEntries,
   getPrimary,
   getSourceConfig,
+  getSection,
   getSources,
   isAvailable,
+  itemPagesUsed,
   learn,
-  pagesUsed,
+  readableSections,
   resolveEntries,
   setEntryMark,
   setPrimary,
@@ -39,12 +41,13 @@ import {
   CHECK,
   getChecks,
   isBorrowed,
-  isOwn,
   knownIndex,
   knownList,
   memoryList,
+  ownSection,
   resetChecks,
   setCheck,
+  sourceLabel,
   writtenIn,
 } from "../borrow.mjs";
 import { openPrepare } from "./prepare-window.mjs";
@@ -101,6 +104,8 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   #bookId;
   /** A source item to show in place of the book's own, by uuid. */
   #itemUuid = null;
+  /** The section of it to show. Null: the book's own, else the first it can read. §28.6 */
+  #sectionId = null;
   /** The window edits the book's known spells, and no spellbook. §21.3 */
   #known = false;
   #collapsed = new Set();
@@ -120,9 +125,10 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     track(this, actor);
   }
 
-  /** Show one source item, or the book's own with `null`. */
-  show(item) {
+  /** Show one source item, or the book's own with `null`, and optionally one section of it. */
+  show(item, sectionId = null) {
     this.#itemUuid = item?.uuid ?? null;
+    this.#sectionId = sectionId;
   }
 
   /** The source item on show: the one asked for while it is still there, else the book's own. */
@@ -131,10 +137,23 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     return asked || getPrimary(this.#actor, this.#bookId);
   }
 
-  /** The list on show: the known spells, the favored spells, or the source item. */
+  /** The section of the source item on show: the one asked for, the book's own, or the first readable. */
+  get #section() {
+    const item = this.#item;
+    if (!item) return null;
+    const readable = readableSections(this.#actor, this.#bookId, item);
+    return (
+      readable.find((section) => section.id === this.#sectionId) ??
+      ownSection(this.#actor, this.#bookId, item) ??
+      readable[0] ??
+      getSection(item)
+    );
+  }
+
+  /** The list on show: the known spells, the favored spells, or a section of the source item. */
   get #list() {
     if (this.#known) return knownList(this.#actor, this.#bookId);
-    return isFavored(this.#actor, this.#bookId) ? favoredList(this.#actor, this.#bookId) : this.#item;
+    return isFavored(this.#actor, this.#bookId) ? favoredList(this.#actor, this.#bookId) : this.#section?.list ?? null;
   }
 
   async _prepareContext() {
@@ -165,8 +184,9 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const resolved = await resolveEntries(getEntries(this.#list), listTag(actor, bookId));
     // Spells the book can prepare with no spellbook at hand. §21.2
     const remembered = new Set(getEntries(memoryList(actor, bookId)).map((entry) => entry.uuid));
+    const section = item ? this.#section : null;
     // Someone else's spellbook shows what this reader's checks came to. §21.3
-    const borrowed = !!item && isBorrowed(actor, bookId, item);
+    const borrowed = !!item && isBorrowed(actor, bookId, item, section?.id);
     const checks = borrowed ? getChecks(item, actor) : {};
     const known = borrowed ? knownIndex(actor, bookId) : null;
     const found = resolved
@@ -202,7 +222,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     // A list on the actor runs to the highest level its class ever casts.
     const book = bookData(actor, bookId);
     const classTop = { high: 9, med: 6, low: 4 }[book?.casterType] ?? 9;
-    const top = Math.max(settings ? settings.maxLevel : classTop, ...groups.keys());
+    const top = Math.max(section ? section.maxLevel : classTop, ...groups.keys());
     const levels = [];
     for (let level = 0; level <= top; level++) {
       const found = groups.get(level) ?? [];
@@ -229,12 +249,14 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       canPrepare: true,
       levels,
       missing: resolved.filter((entry) => entry.missing),
+      forgetTip: "PF1ESB.Book.Forget",
     };
     if (this.#known) return { ...base, favored: true, known: true, name: t("PF1ESB.Known.Label"), note: t("PF1ESB.Known.Note") };
-    if (favored) return { ...base, favored: true, name: t("PF1ESB.Book.Favored") };
+    if (favored) return { ...base, favored: true, name: t("PF1ESB.Book.Favored"), forgetTip: "PF1ESB.Prep.Unfavor" };
 
     const primary = getPrimary(actor, bookId);
-    const used = pagesUsed(found, settings.pageCost);
+    // Pages are the whole book's, every section counted. §28.3
+    const used = await itemPagesUsed(item);
     // Only a book's own spells can be held in memory.
     base.canMemory = editable && !borrowed;
     base.borrowed = borrowed;
@@ -245,27 +267,30 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     else if (borrowed) warning = t(settings.owner ? "PF1ESB.Borrow.NotYours" : "PF1ESB.Borrow.NotYoursUnnamed", { owner: settings.owner });
     else if (primary && primary !== item) warning = t("PF1ESB.Book.NotOwn", { name: primary.name });
 
-    // With more than one spellbook the class can read, the name is a choice among them.
-    const readable = eligibleSources(actor, bookId);
-    const tagOf = (source) => {
+    // With more than one spellbook section the class can read, the name is a choice among them.
+    const readable = eligibleSources(actor, bookId).flatMap((source) =>
+      readableSections(actor, bookId, source).map((part) => ({ source, part }))
+    );
+    const tagOf = (source, part) => {
       if (!isAvailable(source)) return t("PF1ESB.Book.NotCarriedTag");
-      if (isBorrowed(actor, bookId, source)) return t("PF1ESB.Book.Borrowed");
-      return isOwn(actor, bookId, source) ? t("PF1ESB.Book.Own") : "";
+      if (isBorrowed(actor, bookId, source, part.id)) return t("PF1ESB.Book.Borrowed");
+      return ownSection(actor, bookId, source)?.id === part.id ? t("PF1ESB.Book.Own") : "";
     };
-    const optionOf = (source) => {
-      const tag = tagOf(source);
+    const optionOf = ({ source, part }) => {
+      const tag = tagOf(source, part);
+      const name = sourceLabel(source, part);
       return {
-        uuid: source.uuid,
-        label: tag ? t("PF1ESB.Book.Option", { name: source.name, tag }) : source.name,
-        selected: source === item,
+        uuid: `${source.uuid}#${part.id}`,
+        label: tag ? t("PF1ESB.Book.Option", { name, tag }) : name,
+        selected: source === item && part.id === section?.id,
       };
     };
 
     return {
       ...base,
       bookChoices: readable.length > 1 ? readable.map(optionOf) : null,
-      ownTag: tagOf(item),
-      name: item.name,
+      ownTag: section ? tagOf(item, section) : "",
+      name: sourceLabel(item, section),
       pages: settings.pages ? t("PF1ESB.Book.PagesOf", { used, total: settings.pages }) : String(used),
       pagesOver: settings.pages > 0 && used > settings.pages,
       warning,
@@ -294,7 +319,8 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     body.querySelector(`.${M}-pick`)?.addEventListener("change", (event) => {
-      this.show(getSources(this.#actor).find((source) => source.uuid === event.currentTarget.value) ?? null);
+      const [uuid, sectionId] = event.currentTarget.value.split("#");
+      this.show(getSources(this.#actor).find((source) => source.uuid === uuid) ?? null, sectionId || null);
       this.render();
     });
 
@@ -345,7 +371,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #check(event, target) {
     const item = this.#item;
     const row = target.closest("[data-entry]");
-    if (!item || !row || row.classList.contains(`${CSS}unknown-row`) || !isBorrowed(this.#actor, this.#bookId, item)) return;
+    if (!item || !row || row.classList.contains(`${CSS}unknown-row`) || !isBorrowed(this.#actor, this.#bookId, item, this.#section?.id)) return;
     const now = getChecks(item, this.#actor)[row.dataset.entry] ?? null;
     await setCheck(item, this.#actor, row.dataset.entry, now === CHECK.pass ? null : CHECK.pass);
   }
@@ -383,8 +409,8 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** The system's spell browser, filtered to this book's class and, from a level header, that level. */
   static #browse(event, target) {
-    const item = this.#known || isFavored(this.#actor, this.#bookId) ? null : this.#item;
-    const tag = (item && getSourceConfig(item).class) || listTag(this.#actor, this.#bookId);
+    const section = this.#known || isFavored(this.#actor, this.#bookId) ? null : this.#section;
+    const tag = section?.class || listTag(this.#actor, this.#bookId);
     browseSpells(tag, target.closest("[data-level]")?.dataset.level);
   }
 
@@ -418,7 +444,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       ? t("PF1ESB.Known.Label")
       : isFavored(this.#actor, this.#bookId)
         ? t("PF1ESB.Book.Favored")
-        : this.#item?.name;
+        : this.#item && sourceLabel(this.#item, this.#section);
     const confirmed = await DialogV2.confirm({
       window: { title: "PF1ESB.Book.ForgetTitle" },
       content: `<p>${t("PF1ESB.Book.ForgetBody", { spell: esc(row.dataset.name), book: esc(from) })}</p>`,

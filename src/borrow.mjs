@@ -7,13 +7,18 @@
 import { ACCESS, LOG, MODULE_ID } from "./const.mjs";
 import { bookData, bookOverride, getConfig, getManagedBooks, listTag } from "./books.mjs";
 import {
+  claimSection,
   eligibleSources,
   getEntries,
+  getPrimary,
+  getSections,
   getSourceConfig,
   getSources,
   isAvailable,
   isSource,
+  readableSections,
   resolveEntries,
+  sectionFor,
   sourceKey,
 } from "./sources.mjs";
 
@@ -37,25 +42,31 @@ export function memoryList(actor, bookId) {
 }
 
 /**
- * Whether a spellbook is a book's own. Its owner is named on the item, by actor id and
- * by name, and either one matching is enough: the id outlives a rename, and the name
- * outlives a copy of the actor taking the original's place. With no owner named, it is
- * the item the book has chosen.
+ * The section of a spellbook that is a book's own, or null. Its owner is named on the
+ * item, by actor id and by name, and either one matching is enough: the id outlives a
+ * rename, and the name outlives a copy of the actor taking the original's place. With
+ * no owner named, it is the item the book has chosen.
  *
- * Owning it is per class, by the class the spellbook is written for. Written for
- * another of the character's classes, or for no class at all, it is borrowed to this
- * book unless this book chose it. So a wizard/alchemist's wizard spellbook doesn't
- * teach the alchemist its spells. §21.2
+ * Owning is per class: only the section written for the book's class can be its own,
+ * so a wizard/alchemist's wizard spellbook doesn't teach the alchemist its spells.
+ * §21.2, §28.4
  */
-export function isOwn(actor, bookId, item) {
+export function ownSection(actor, bookId, item) {
+  const section = sectionFor(item, bookData(actor, bookId)?.class ?? "");
+  if (!section) return null;
   const cfg = getSourceConfig(item);
   const chosen = bookOverride(actor, bookId).primary ?? null;
   const isChosen = !!chosen && sourceKey(item) === chosen;
   const owner = nameKey(cfg.owner);
-  if (!owner && !cfg.ownerId) return isChosen;
+  if (!owner && !cfg.ownerId) return isChosen ? section : null;
   const mine = (!!cfg.ownerId && cfg.ownerId === actor?.id) || (!!owner && owner === nameKey(actor?.name));
-  if (!mine) return false;
-  return isChosen || (!!cfg.class && cfg.class === (bookData(actor, bookId)?.class ?? ""));
+  if (!mine) return null;
+  return isChosen || !!section.class ? section : null;
+}
+
+/** Whether a spellbook has a section that is a book's own. */
+export function isOwn(actor, bookId, item) {
+  return !!ownSection(actor, bookId, item);
 }
 
 /**
@@ -72,23 +83,43 @@ export async function setOwner(item, name) {
 }
 
 /**
- * Whether a spellbook is someone else's to a book. An unnamed spellbook is nobody's
- * until the book has chosen its own, so a caster who hasn't picked one yet is not
- * asked for checks on it.
+ * The sections of a spellbook that are someone else's to a book: the readable ones
+ * other than its own. An unnamed spellbook is nobody's until the book has chosen its
+ * own, so a caster who hasn't picked one yet is not asked for checks on it. §28.4
  */
-export function isBorrowed(actor, bookId, item) {
-  if (isOwn(actor, bookId, item)) return false;
+export function borrowedSections(actor, bookId, item) {
+  const own = ownSection(actor, bookId, item);
   const cfg = getSourceConfig(item);
-  return !!nameKey(cfg.owner) || !!cfg.ownerId || !!bookOverride(actor, bookId).primary;
+  if (!own && !nameKey(cfg.owner) && !cfg.ownerId && !bookOverride(actor, bookId).primary) return [];
+  return readableSections(actor, bookId, item).filter((section) => section.id !== own?.id);
 }
 
-/** The spellbooks a book can prepare from right now, the chosen one leading its own. */
+/**
+ * Whether a spellbook is someone else's to a book. With a section id, whether that
+ * section is; without, whether the item has borrowed sections and no own one.
+ */
+export function isBorrowed(actor, bookId, item, sectionId = null) {
+  const borrowed = borrowedSections(actor, bookId, item);
+  if (sectionId) return borrowed.some((section) => section.id === sectionId);
+  return borrowed.length > 0 && !isOwn(actor, bookId, item);
+}
+
+/**
+ * The spellbook sections a book can prepare from right now, as `{ item, section }`, the
+ * chosen item leading its own.
+ */
 function usableSources(actor, bookId) {
   const chosen = bookOverride(actor, bookId).primary ?? null;
   const usable = eligibleSources(actor, bookId).filter(isAvailable);
-  const own = usable.filter((item) => isOwn(actor, bookId, item));
-  own.sort((a, b) => Number(sourceKey(b) === chosen) - Number(sourceKey(a) === chosen));
-  return { own, borrowed: usable.filter((item) => isBorrowed(actor, bookId, item)) };
+  const own = [];
+  const borrowed = [];
+  for (const item of usable) {
+    const section = ownSection(actor, bookId, item);
+    if (section) own.push({ item, section });
+    for (const other of borrowedSections(actor, bookId, item)) borrowed.push({ item, section: other });
+  }
+  own.sort((a, b) => Number(sourceKey(b.item) === chosen) - Number(sourceKey(a.item) === chosen));
+  return { own, borrowed };
 }
 
 /**
@@ -100,16 +131,20 @@ export function knownList(actor, bookId) {
   return { doc: actor, path: `flags.${MODULE_ID}.books.${bookId}.known` };
 }
 
-/** A book's own spellbooks on the actor, carried or not. */
-const ownSources = (actor, bookId) => eligibleSources(actor, bookId).filter((item) => isOwn(actor, bookId, item));
+/** A book's own spellbook sections on the actor, carried or not, as `{ item, section }`. */
+function ownSources(actor, bookId) {
+  return eligibleSources(actor, bookId)
+    .map((item) => ({ item, section: ownSection(actor, bookId, item) }))
+    .filter(({ section }) => !!section);
+}
 
 /** The book's own spellbook on the actor that holds a spell, or null. */
 export function writtenIn(actor, bookId, entry) {
   const name = nameKey(entry?.name);
   return (
-    ownSources(actor, bookId).find((item) =>
-      getEntries(item).some((other) => other.uuid === entry?.uuid || (!!name && nameKey(other.name) === name))
-    ) ?? null
+    ownSources(actor, bookId).find(({ section }) =>
+      getEntries(section.list).some((other) => other.uuid === entry?.uuid || (!!name && nameKey(other.name) === name))
+    )?.item ?? null
   );
 }
 
@@ -127,7 +162,7 @@ export function knownIndex(actor, bookId) {
     if (entry.name) names.add(nameKey(entry.name));
   };
   getEntries(knownList(actor, bookId)).forEach(add);
-  for (const item of ownSources(actor, bookId)) getEntries(item).forEach(add);
+  for (const { section } of ownSources(actor, bookId)) getEntries(section.list).forEach(add);
   // What a feature has put on the actor in this book is known for as long as it is there. §24
   for (const spell of actor?.itemTypes?.spell ?? []) {
     if (spell.system?.spellbook !== bookId || !spell.flags?.["pf1-enhanced-links"]?.grantParent) continue;
@@ -146,14 +181,15 @@ export function knownIndex(actor, bookId) {
  */
 export async function syncKnown(actor, bookId = null) {
   if (!actor?.isOwner) return 0;
+  await claimSections(actor);
   const books = (bookId ? [bookId] : getManagedBooks(actor)).filter((id) => getConfig(actor, id).access === ACCESS.learned);
   const update = {};
   let added = 0;
   for (const id of books) {
     const list = knownList(actor, id);
     const have = new Set(getEntries(list).map((entry) => entry.uuid));
-    for (const item of ownSources(actor, id)) {
-      for (const entry of getEntries(item)) {
+    for (const { section } of ownSources(actor, id)) {
+      for (const entry of getEntries(section.list)) {
         if (have.has(entry.uuid)) continue;
         have.add(entry.uuid);
         // Keyed by the link, so two clients adding the same spell write the same entry.
@@ -165,6 +201,24 @@ export async function syncKnown(actor, bookId = null) {
   }
   if (added) await actor.update(update);
   return added;
+}
+
+/**
+ * Give every Learned book whose chosen spellbook has no section for its class one of
+ * its own. A new section copies the main one's spells, which the class was sharing
+ * before sections existed. §28.5
+ */
+export async function claimSections(actor) {
+  if (!actor?.isOwner) return;
+  for (const bookId of getManagedBooks(actor)) {
+    if (getConfig(actor, bookId).access !== ACCESS.learned) continue;
+    const item = getPrimary(actor, bookId);
+    const tag = bookData(actor, bookId)?.class ?? "";
+    if (!item || !tag || sectionFor(item, tag)?.class === tag || !item.isOwner) continue;
+    const cfg = getSourceConfig(item);
+    const mine = (!cfg.owner && !cfg.ownerId) || cfg.ownerId === actor.id || nameKey(cfg.owner) === nameKey(actor.name);
+    if (mine) await claimSection(item, tag, { copyMain: true });
+  }
 }
 
 /** Keep the known lists current as spellbooks gain spells, change hands, or are chosen. */
@@ -183,7 +237,7 @@ export function registerKnownSync() {
     }
     pending.get(actor)();
   };
-  const watched = ["entries", "owner", "ownerId", "class", "key"];
+  const watched = ["entries", "owner", "ownerId", "class", "key", "sections"];
   Hooks.on("updateItem", (item, changes, options, userId) => {
     if (userId !== game.user.id || !isSource(item)) return;
     const changed = changes?.flags?.[MODULE_ID]?.[SOURCE_FLAG];
@@ -201,7 +255,14 @@ export function registerKnownSync() {
 
 /** Someone else's spellbooks that a book can prepare from right now. */
 export function borrowedSources(actor, bookId) {
-  return usableSources(actor, bookId).borrowed;
+  return [...new Set(usableSources(actor, bookId).borrowed.map(({ item }) => item))];
+}
+
+/** A spellbook's name, with the section's class when it has more than one section. §28.6 */
+export function sourceLabel(item, section) {
+  if (!section?.class || getSections(item).length < 2) return item.name;
+  const cls = item.actor?.itemTypes?.class?.find((c) => c.system.tag === section.class)?.name ?? section.class;
+  return t("PF1ESB.Source.SectionOption", { name: item.name, cls });
 }
 
 /** A reader's checks on a spellbook's spells, as `{ [entryId]: "pass" | "fail" }`. */
@@ -255,10 +316,11 @@ export async function getPool(actor, bookId) {
   };
   const find = (entry) => out.get(entry.uuid) ?? out.get(named.get(nameKey(entry.name)));
 
-  for (const item of own) {
-    for (const entry of await resolveEntries(getEntries(item), tag)) {
+  const pickId = (item, section) => `${item.id}:${section.id}`;
+  for (const { item, section } of own) {
+    for (const entry of await resolveEntries(getEntries(section.list), tag)) {
       if (entry.missing || find(entry)) continue;
-      put({ ...entry, sourceId: item.id, memory: false, borrowed: false });
+      put({ ...entry, sourceId: item.id, sectionId: section.id, pickId: pickId(item, section), memory: false, borrowed: false });
     }
   }
 
@@ -271,9 +333,9 @@ export async function getPool(actor, bookId) {
 
   const known = knownIndex(actor, bookId);
   const rank = (check) => (check === CHECK.pass ? 0 : check === CHECK.fail ? 2 : 1);
-  for (const item of borrowed) {
+  for (const { item, section } of borrowed) {
     const checks = getChecks(item, actor);
-    for (const entry of await resolveEntries(getEntries(item), tag)) {
+    for (const entry of await resolveEntries(getEntries(section.list), tag)) {
       if (entry.missing) continue;
       const held = find(entry);
       const check = checks[entry.id] ?? null;
@@ -282,9 +344,11 @@ export async function getPool(actor, bookId) {
       put({
         ...entry,
         sourceId: item.id,
+        sectionId: section.id,
+        pickId: pickId(item, section),
         memory: false,
         borrowed: true,
-        viaName: item.name,
+        viaName: sourceLabel(item, section),
         viaEntry: entry.id,
         dc: DC_BASE + (Number(entry.level) || 0),
         check,
@@ -297,8 +361,8 @@ export async function getPool(actor, bookId) {
     entries: [...out.values()],
     // The spellbooks the list is drawn from, own ones first.
     sources: [
-      ...own.map((item) => ({ id: item.id, name: item.name, own: true })),
-      ...borrowed.map((item) => ({ id: item.id, name: item.name, own: false })),
+      ...own.map(({ item, section }) => ({ id: pickId(item, section), name: sourceLabel(item, section), own: true })),
+      ...borrowed.map(({ item, section }) => ({ id: pickId(item, section), name: sourceLabel(item, section), own: false })),
     ],
   };
 }
