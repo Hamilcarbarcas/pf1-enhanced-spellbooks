@@ -48,7 +48,7 @@ export async function afterApply(actor, bookId, plan) {
   if (list.kind !== "favored") return;
   const known = new Set(getEntries(list.target).map((entry) => entry.uuid));
   const uuids = plan.filter((line) => line.uuid && !known.has(line.uuid)).map((line) => line.uuid);
-  if (uuids.length) await learn(list.target, uuids);
+  if (uuids.length) await learn(list.target, uuids, { via: "favor" });
 }
 
 /**

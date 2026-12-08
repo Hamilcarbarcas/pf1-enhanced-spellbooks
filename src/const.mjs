@@ -18,3 +18,10 @@ export const SLOT = { regular: "regular", special: "special" };
 
 /** Fired after a book's preparation is written. DESIGN.md §13.4 */
 export const HOOK_PREPARED = `${MODULE_ID}.prepared`;
+
+/**
+ * Fired after spells are added to a spellbook item or a favored list: (doc, added, { via }).
+ * `doc` is the item or actor holding the list, `added` its new `{id, uuid, name}` entries, and `via`
+ * how they came: "drop", "favor", "memory" (from a borrowed book), or "api". DESIGN.md §31
+ */
+export const HOOK_LEARNED = `${MODULE_ID}.learned`;

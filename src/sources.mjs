@@ -3,7 +3,7 @@
  * DESIGN.md §5.2b, §5.3, §13.3.
  */
 
-import { ACCESS, MODULE_ID, SOURCE_SUBTYPE } from "./const.mjs";
+import { ACCESS, HOOK_LEARNED, MODULE_ID, SOURCE_SUBTYPE } from "./const.mjs";
 import { traitsOf } from "./rules.mjs";
 import {
   bookData,
@@ -355,9 +355,11 @@ function refusal(doc) {
  *
  * @param {Item|object} target     A source item, or a `{ doc, path }` list.
  * @param {string|string[]} uuids  Spells in a compendium or the world.
+ * @param {object} [options]
+ * @param {string} [options.via]   How the spells came, passed on to the learned hook. §31
  * @returns {Promise<{added: object[], refused: {uuid: string, reason: string}[]}>}
  */
-export async function learn(target, uuids) {
+export async function learn(target, uuids, { via = "api" } = {}) {
   const list = listOf(target);
   const item = list?.doc.documentName === "Item" ? list.doc : null;
   if (!list || (item && !isSource(item))) throw new Error("Not a spell list.");
@@ -397,6 +399,7 @@ export async function learn(target, uuids) {
   if (added.length) {
     if (item && !sourceKey(item)) update[`flags.${MODULE_ID}.${FLAG}.key`] = foundry.utils.randomID();
     await list.doc.update(update);
+    Hooks.callAll(HOOK_LEARNED, list.doc, added, { via });
   }
   return { added, refused };
 }

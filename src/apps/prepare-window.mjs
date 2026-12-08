@@ -658,7 +658,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     right?.addEventListener("drop", async (event) => {
       const data = dropData(event);
       if (data?.type !== "Item" || !data.uuid || data.itemId) return;
-      await learn(this.#list.target, data.uuid).catch((err) => console.error(LOG, "adding a favored spell failed", err));
+      await learn(this.#list.target, data.uuid, { via: "drop" })
+        .catch((err) => console.error(LOG, "adding a favored spell failed", err));
     });
   }
 
@@ -876,7 +877,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #favor(event, target) {
     const uuid = target.closest("[data-uuid]")?.dataset.uuid;
     if (!this.#open || !uuid || this.#known.has(uuid)) return;
-    await learn(this.#list.target, uuid).catch((err) => console.error(LOG, "adding a favored spell failed", err));
+    await learn(this.#list.target, uuid, { via: "favor" }).catch((err) => console.error(LOG, "adding a favored spell failed", err));
   }
 
   /** Take a spell off the favored list. A staged preparation of it stays staged. */

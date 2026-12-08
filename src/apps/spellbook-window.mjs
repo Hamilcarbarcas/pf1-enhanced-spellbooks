@@ -349,7 +349,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!list || data?.type !== "Item" || !data.uuid) return;
 
     try {
-      const { refused } = await learn(list, data.uuid);
+      const { refused } = await learn(list, data.uuid, { via: "drop" });
       for (const { reason } of refused) ui.notifications.warn(REFUSED[reason], { localize: true });
     } catch (err) {
       console.error(LOG, "adding a spell failed", err);
@@ -391,7 +391,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const list = memoryList(this.#actor, this.#bookId);
     const held = getEntries(list).find((entry) => entry.uuid === row.dataset.uuid);
     if (held) await forget(list, held.id);
-    else await learn(list, row.dataset.uuid);
+    else await learn(list, row.dataset.uuid, { via: "memory" });
   }
 
   /** Toggle the mark a spell takes when it is added to a loadout. §13.11 */

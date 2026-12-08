@@ -33,6 +33,7 @@ Separates what a Pathfinder 1e caster can cast right now from where that is deci
   - [Preparing around a rest](#preparing-around-a-rest)
   - [Borrowed spellbook checks](#borrowed-spellbook-checks)
   - [Metamagic calls](#metamagic-calls)
+  - [Hooks](#hooks)
 
 ## Status
 
@@ -477,3 +478,12 @@ the ordinary Prepare Spells window, with a link to discard it.
 | `metamagic` | The helpers a metamagic script gets as `meta`. |
 | `await applyMetamagic(data, list, metamagics, options)` | Changes a spell's item data in place, running each feat's Metamagic script calls. `list` holds keys from `getMetamagics`, with `key:n` for one whose levels are chosen. Pass `{ spontaneous: true }` for metamagic added at casting. |
 | `castWithMetamagic(actor, item)` | Asks which metamagics to add, casts the spell with them, and takes the cast from the higher level. For classes that cast from a pool. |
+
+### Hooks
+
+| Hook | Arguments | When |
+|---|---|---|
+| `pf1-enhanced-spellbooks.learned` | `doc`, `added`, `{ via }` | After spells are added to a spellbook item or a favored list. `doc` is the item or actor holding the list, `added` the new `{ id, uuid, name }` entries. `via` is `"drop"`, `"favor"` (the star, or **Favor spells when prepared**), `"memory"` (from a borrowed spellbook), or `"api"`. |
+| `pf1-enhanced-spellbooks.prepared` | `actor`, `bookId`, `plan` | After a class's preparation is written to the character. |
+
+`learn(target, uuids, { via })` passes `via` on; it defaults to `"api"`.

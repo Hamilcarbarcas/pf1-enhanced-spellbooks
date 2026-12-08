@@ -6,6 +6,9 @@ matching each release tag.
 ## [Unreleased]
 
 ### Added
+- **`pf1-enhanced-spellbooks.learned` hook**, fired after spells are added to a spellbook item
+  or a favored list, with how they came (`via`: drop, favor, memory, or api). `learn` takes
+  `{ via }` as a third argument.
 - **Remove a favored spell from the Prepare Spells window**: a trash icon on each favored
   spell's row takes it off the list, after a confirm.
 - **Prepared-count cap**: a spell's `maxPrepared` dictionary flag makes the Prepare Spells
