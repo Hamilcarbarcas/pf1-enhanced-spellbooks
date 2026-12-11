@@ -124,6 +124,23 @@ export function listTag(actor, bookId) {
   return actor?.flags?.[ENHANCED_LINKS]?.bookLists?.[bookId] || bookData(actor, bookId)?.class || "";
 }
 
+/** Spellbook classes with no spell list of their own, and the list each uses. §32 */
+const SHARED_LISTS = { arcanist: "wizard", investigator: "alchemist" };
+
+/**
+ * The class tag whose spell list a spellbook section's class uses: the list tag of the
+ * actor's book for that class (`bookId` first, if it is one), else the default. §32
+ */
+export function classListTag(actor, tag, bookId = null) {
+  if (!tag) return "";
+  const own = [bookId, ...bookIds(actor)].find((id) => {
+    const book = id ? bookData(actor, id) : null;
+    return book?.inUse && book.class === tag;
+  });
+  const list = own ? listTag(actor, own) : tag;
+  return list === tag ? SHARED_LISTS[tag] ?? tag : list;
+}
+
 /** Whether a class list has a spell. Takes a document or an index entry. */
 export function isOnList(spell, tag) {
   if (!tag) return false;

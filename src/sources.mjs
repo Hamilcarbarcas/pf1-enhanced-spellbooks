@@ -8,6 +8,7 @@ import { traitsOf } from "./rules.mjs";
 import {
   bookData,
   bookOverride,
+  classListTag,
   getConfig,
   getManagedBooks,
   isOnList,
@@ -176,11 +177,12 @@ export async function claimSection(item, tag, { copyMain = false } = {}) {
   return addSection(item, cls, entries);
 }
 
-/** Every section's spells, resolved for that section's class. */
-async function resolveSections(item) {
+/** Every section's spells, resolved for the spell list that section's class uses. §32 */
+export async function resolveSections(item) {
   const out = [];
   for (const section of getSections(item)) {
-    out.push({ section, resolved: await resolveEntries(getEntries(section.list), section.class) });
+    const tag = classListTag(item.actor, section.class);
+    out.push({ section, resolved: await resolveEntries(getEntries(section.list), tag) });
   }
   return out;
 }
@@ -371,7 +373,8 @@ export async function learn(target, uuids, { via = "api" } = {}) {
 
   // A book with a page count holds no more than fits, every section counted. §23, §28.3
   const cfg = item ? getSourceConfig(item) : null;
-  const tag = item ? getSections(item).find((section) => section.list.path === list.path)?.class ?? "" : "";
+  const section = item ? getSections(item).find((part) => part.list.path === list.path) : null;
+  const tag = classListTag(item?.actor, section?.class);
   let room = Infinity;
   if (cfg?.type === SOURCE_TYPE.book && cfg.pages > 0) room = cfg.pages - (await itemPagesUsed(item));
 

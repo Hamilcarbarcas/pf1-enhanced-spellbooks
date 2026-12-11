@@ -15,7 +15,7 @@ import {
   isSource,
   pagesUsed,
   removeSection,
-  resolveEntries,
+  resolveSections,
   setSectionConfig,
   setSourceConfig,
 } from "../sources.mjs";
@@ -250,8 +250,7 @@ async function injectTab(app, root) {
 
   const cfg = getSourceConfig(item);
   const sections = getSections(item);
-  const parts = [];
-  for (const part of sections) parts.push({ part, resolved: await resolveEntries(getEntries(part.list), part.class) });
+  const parts = (await resolveSections(item)).map(({ section, resolved }) => ({ part: section, resolved }));
   // The sheet may have been redrawn or closed while the indexes loaded.
   if (!root.isConnected || nav.querySelector(`a[data-tab="${TAB}"]`)) return;
 

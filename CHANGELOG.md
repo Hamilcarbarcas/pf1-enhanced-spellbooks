@@ -112,3 +112,7 @@ matching each release tag.
 - The spellbook item's **Spellbook** settings section moved from the Details tab to the Advanced tab (shared sheet kit 1.7.0).
 - Two classes that choose the same spellbook item no longer share one list: choosing a book
   written for another class adds a section for the new class.
+
+### Fixed
+- Browsing from the Spellbook window opens on the spell list the class uses (wizard for an
+  arcanist), as the Spells tab does. Pages and price read spell levels from that list too.

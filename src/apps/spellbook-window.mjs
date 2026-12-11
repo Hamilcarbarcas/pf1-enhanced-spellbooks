@@ -5,7 +5,7 @@
  */
 
 import { ACCESS, CSS, LOG, TEMPLATES } from "../const.mjs";
-import { bookClass, bookData, bookName, getConfig, getSlots, listTag } from "../books.mjs";
+import { bookClass, bookData, bookName, classListTag, getConfig, getSlots, listTag } from "../books.mjs";
 import {
   eligibleBooks,
   eligibleSources,
@@ -407,10 +407,10 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     openPrepare(this.#actor, this.#bookId);
   }
 
-  /** The system's spell browser, filtered to this book's class and, from a level header, that level. */
+  /** The system's spell browser, filtered to this book's spell list and, from a level header, that level. */
   static #browse(event, target) {
     const section = this.#known || isFavored(this.#actor, this.#bookId) ? null : this.#section;
-    const tag = section?.class || listTag(this.#actor, this.#bookId);
+    const tag = classListTag(this.#actor, section?.class, this.#bookId) || listTag(this.#actor, this.#bookId);
     browseSpells(tag, target.closest("[data-level]")?.dataset.level);
   }
 
