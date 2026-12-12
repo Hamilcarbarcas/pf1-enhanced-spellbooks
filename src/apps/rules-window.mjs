@@ -19,6 +19,7 @@ import {
   subList,
 } from "../rules.mjs";
 import { normalizeMetamagic, readMetamagic, saveMetamagic } from "../metamagic.mjs";
+import { TESTS } from "../metamagic-rules.mjs";
 import { esc, t } from "./shared.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -33,6 +34,24 @@ const KIND_LABELS = {
   [SUB_KIND.traits]: "PF1ESB.Sub.Kind.Traits",
   [SUB_KIND.spells]: "PF1ESB.Sub.Kind.Spells",
 };
+
+/** A metamagic requirement as its editor row draws it. `prefix` names its fields. §20.10 */
+function metaRuleView(rule, prefix) {
+  const test = TESTS[rule.test];
+  const table = test.values?.() ?? null;
+  return {
+    prefix,
+    tests: Object.keys(TESTS)
+      .map((value) => ({ value, label: t(`PF1ESB.Meta.Test.${value}`), selected: value === rule.test }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    not: rule.not,
+    valueOptions: table ? options(table, rule.values) : null,
+    isText: !!test.text,
+    valueText: rule.values.join(", "),
+    hasMin: !!test.min,
+    min: rule.min || "",
+  };
+}
 
 /** One window per place rules are stored. */
 const windows = new Map();
@@ -58,6 +77,12 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       addSub: RulesWindow.#addSub,
       deleteSub: RulesWindow.#deleteSub,
       removeSpell: RulesWindow.#removeSpell,
+      addMetaRule: RulesWindow.#addMetaRule,
+      deleteMetaRule: RulesWindow.#deleteMetaRule,
+      addMetaCost: RulesWindow.#addMetaCost,
+      deleteMetaCost: RulesWindow.#deleteMetaCost,
+      addMetaOption: RulesWindow.#addMetaOption,
+      deleteMetaOption: RulesWindow.#deleteMetaOption,
     },
   };
 
@@ -114,6 +139,14 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       noSubs: !subs.length,
       meta,
       metaPlaceholder: this.#feat?.name.replace(/\s+spell$/i, "") ?? "",
+      metaRequires: meta?.requires.map((rule, i) => metaRuleView(rule, `req.${i}`)) ?? [],
+      metaCosts:
+        meta?.levelsIf.map((entry, index) => ({
+          index,
+          levels: entry.levels,
+          rules: entry.rules.map((rule, i) => metaRuleView(rule, `cost.${index}.rule.${i}`)),
+        })) ?? [],
+      metaOptions: meta?.options.map((option, index) => ({ index, ...option })) ?? [],
     };
   }
 
@@ -214,20 +247,97 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     await this.#write(() => saveSub(this.#subs, sub));
   }
 
-  /** Write the feat's metamagic settings from their fields. A field that isn't drawn keeps its value. */
-  async #saveMeta(block) {
+  /**
+   * The feat's metamagic settings from their fields. A field that isn't drawn keeps its
+   * value. `change(settings)` edits the lists before they are written (add, delete).
+   */
+  #readMeta(block, change = null) {
     const stored = readMetamagic(this.#feat);
-    const field = (name) => block.querySelector(`[name="${name}"]`);
+    const field = (name) => block?.querySelector(`[name="${globalThis.CSS.escape(name)}"]`);
     const value = (name) => field(name)?.value ?? stored[name];
     const checked = (name, fallback) => field(name)?.checked ?? fallback;
-    const settings = normalizeMetamagic({
+    const readRule = (prefix, rule) => {
+      const test = field(`${prefix}.test`)?.value ?? rule.test;
+      const el = field(`${prefix}.values`);
+      // Another test's values mean nothing to this one.
+      let values = rule.values;
+      if (test !== rule.test) values = [];
+      else if (el) values = Array.isArray(el.value) ? el.value : String(el.value ?? "").split(",");
+      return { test, values, not: checked(`${prefix}.not`, rule.not), min: field(`${prefix}.min`)?.value ?? rule.min };
+    };
+    const settings = {
       enabled: checked("enabled", stored.enabled),
       label: value("label"),
       levels: value("levels"),
       variable: checked("variable", stored.variable),
       heighten: checked("heighten", stored.heighten),
-    });
+      requires: stored.requires.map((rule, i) => readRule(`req.${i}`, rule)),
+      levelsIf: stored.levelsIf.map((entry, c) => ({
+        levels: field(`cost.${c}.levels`)?.value ?? entry.levels,
+        rules: entry.rules.map((rule, i) => readRule(`cost.${c}.rule.${i}`, rule)),
+      })),
+      options: stored.options.map((option, i) => ({
+        key: field(`option.${i}.key`)?.value ?? option.key,
+        label: field(`option.${i}.label`)?.value ?? option.label,
+      })),
+      choice: value("choice"),
+      choiceLabel: value("choiceLabel"),
+    };
+    change?.(settings);
+    return normalizeMetamagic(settings);
+  }
+
+  async #saveMeta(block, change = null) {
+    const settings = this.#readMeta(block, change);
     await this.#write(() => saveMetamagic(this.#feat, settings));
+  }
+
+  /** The rule list a prefix names: `req` or `cost.<n>`. */
+  static #metaList(settings, list) {
+    if (list === "req") return settings.requires;
+    const cost = settings.levelsIf[Number(list.split(".")[1])];
+    return cost?.rules ?? null;
+  }
+
+  static async #addMetaRule(event, target) {
+    const list = target.dataset.list;
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => {
+      RulesWindow.#metaList(settings, list)?.push({ test: "descriptor", values: [] });
+    });
+  }
+
+  static async #deleteMetaRule(event, target) {
+    const parts = target.dataset.prefix.split(".");
+    const index = Number(parts.at(-1));
+    const list = parts[0] === "req" ? "req" : `cost.${parts[1]}`;
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => {
+      RulesWindow.#metaList(settings, list)?.splice(index, 1);
+    });
+  }
+
+  static async #addMetaCost() {
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => {
+      settings.levelsIf.push({ levels: 0, rules: [{ test: "descriptor", values: [] }] });
+    });
+  }
+
+  static async #deleteMetaCost(event, target) {
+    const index = Number(target.dataset.index);
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => settings.levelsIf.splice(index, 1));
+  }
+
+  static async #addMetaOption() {
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => {
+      const keys = new Set(settings.options.map((option) => option.key));
+      let n = settings.options.length + 1;
+      while (keys.has(`option${n}`)) n++;
+      settings.options.push({ key: `option${n}`, label: "" });
+    });
+  }
+
+  static async #deleteMetaOption(event, target) {
+    const index = Number(target.dataset.index);
+    await this.#saveMeta(this.element.querySelector("[data-meta]"), (settings) => settings.options.splice(index, 1));
   }
 
   async #write(save) {

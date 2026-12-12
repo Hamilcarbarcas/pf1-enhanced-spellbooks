@@ -631,24 +631,55 @@
 
 .pfesb-meta .pfesb-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0 0.5rem;
   padding: 0.15rem 0.25rem;
-  cursor: pointer;
 }
 
 .pfesb-meta .pfesb-meta-row:hover {
   background: rgba(127, 127, 127, 0.15);
 }
 
+.pfesb-meta .pfesb-meta-pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
 .pfesb-meta .pfesb-meta-name {
   flex: 1;
+}
+
+.pfesb-meta .pfesb-meta-row select {
+  flex: 0 0 auto;
+  width: auto;
 }
 
 .pfesb-meta .pfesb-meta-levels,
 .pfesb-meta .pfesb-meta-row input[type="number"] {
   flex: 0 0 3em;
   text-align: center;
+}
+
+/* A metamagic the spell fails: greyed, its reason on a line of its own (§20.10.4). */
+.pfesb-meta .pfesb-meta-row.pfesb-meta-invalid .pfesb-meta-name,
+.pfesb-meta .pfesb-meta-row.pfesb-meta-invalid .pfesb-meta-levels {
+  opacity: 0.55;
+}
+
+.pfesb-meta .pfesb-meta-row .pfesb-meta-reason {
+  flex: 1 0 100%;
+  padding-left: 1.75rem;
+  font-size: var(--font-size-12, 0.75rem);
+  opacity: 0.75;
+}
+
+.pfesb-meta .pfesb-meta-row .pfesb-meta-unsure {
+  font-size: var(--font-size-11, 0.7rem);
+  opacity: 0.6;
 }
 
 .pfesb-meta .pfesb-meta-summary {
@@ -660,6 +691,46 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+/* Metamagic requirements, costs by spell, and options in the rule editor (§20.10). */
+.pfesb-rules .pfesb-rules-meta-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.pfesb-rules .pfesb-rules-meta-rule select {
+  flex: 0 0 11rem;
+}
+
+.pfesb-rules .pfesb-rules-meta-rule label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+
+.pfesb-rules .pfesb-rules-meta-rule multi-select,
+.pfesb-rules .pfesb-rules-meta-rule input[type="text"] {
+  flex: 1 1 100%;
+}
+
+.pfesb-rules .pfesb-rules-meta-rule input[type="number"] {
+  flex: 0 0 5rem;
+}
+
+.pfesb-rules .pfesb-rules-meta-cost {
+  border-left: 2px solid rgba(127, 127, 127, 0.35);
+  padding-left: 0.5rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.pfesb-rules fieldset[data-meta] h4 {
+  margin: 0.75rem 0 0.25rem;
+  border-bottom: none;
 }
 
 /* Borrowed spellbooks and spells held in memory (DESIGN.md §21). */
@@ -924,4 +995,31 @@
   width: 2rem;
   min-width: 0;
   padding: 0;
+}
+
+/* A spell's Metamagic section on its Advanced tab (DESIGN.md §20.10). */
+.pf1.sheet.item details.pfesb-spell-meta > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.pf1.sheet.item details.pfesb-spell-meta > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pf1.sheet.item details.pfesb-spell-meta > summary > h3::before {
+  content: "\25B8\00a0";
+}
+
+.pf1.sheet.item details.pfesb-spell-meta[open] > summary > h3::before {
+  content: "\25BE\00a0";
+}
+
+.pf1.sheet.item .pfesb-spell-meta .pfesb-spell-meta-facts {
+  margin: 0 0 0.5rem;
+  padding-left: 1rem;
+}
+
+.pf1.sheet.item .pfesb-spell-meta h4 {
+  margin: 0.25rem 0;
 }

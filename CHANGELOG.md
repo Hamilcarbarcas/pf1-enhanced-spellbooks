@@ -66,6 +66,8 @@ matching each release tag.
   Classes that fill slots add metamagic in the Prepare Spells window, which prepares the spell in
   its higher slot. Classes that cast from a pool add it when casting, from an icon on the Spells
   tab.
+  Scripts get helpers for duration, range, area, damage (Empower and Maximize combine as the rules
+  say), components, casting time, and footnotes.
 - A spell a feature grants through PF1 Enhanced Links can be prepared straight from the
   character, in an ordinary slot, and counts as known.
 - **Memory**: a spell of a character's own spellbook can be marked as prepared from memory, with

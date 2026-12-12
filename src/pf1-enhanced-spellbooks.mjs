@@ -2,6 +2,7 @@ import { MODULE_ID } from "./const.mjs";
 import { registerCategory } from "./config.mjs";
 import { registerClassSection } from "./sheet/class-section.mjs";
 import { registerSourceSection } from "./sheet/source-section.mjs";
+import { registerSpellMetaSection } from "./sheet/spell-meta-section.mjs";
 import { registerSpellsTab } from "./sheet/spells-tab.mjs";
 import { registerSettingsTab } from "./sheet/settings-tab.mjs";
 import { registerRefresh } from "./apps/shared.mjs";
@@ -18,6 +19,7 @@ Hooks.once("init", () => {
   registerCategory();
   registerClassSection();
   registerSourceSection();
+  registerSpellMetaSection();
   registerSpellsTab();
   registerSettingsTab();
   registerRefresh();

@@ -313,13 +313,20 @@ its Spellcasting section, and press **Edit rules**. Tick **This feat is a metama
 
 | Helper | Effect |
 |---|---|
-| `meta.duration(spell, 2)` | Multiplies the duration. |
-| `meta.range(spell, 2)`, `meta.rangeSteps(spell, 1)` | Multiplies the range, or moves it up: touch, close, medium, long. |
-| `meta.area(spell, 2)` | Multiplies the size of the spell's template. |
-| `meta.damage(spell, 1.5)` | Multiplies damage, rounded down. |
+| `meta.duration(spell, 2)` | Multiplies the duration. A fraction of a round rounds down. |
+| `meta.range(spell, 2)`, `meta.rangeSteps(spell, 1)` | Multiplies the range, or moves it up: touch, close, medium, long. `meta.range(spell, 2, { feet: false })` leaves ranges given in feet alone. |
+| `meta.area(spell, 2)` | Multiplies the size of the spell's template and the distances in its area text. `{ types: ["circle", "cone"] }` limits it to those shapes. |
+| `meta.damage(spell, 1.5)` | Multiplies damage, rounded down. `{ rolled: true }` skips damage that rolls no dice. |
 | `meta.damageFormula(spell, (formula) => ...)` | Rewrites each damage formula. |
-| `meta.removeComponents(spell, "verbal")` | Drops verbal, somatic, or material components. |
-| `meta.activation(spell, "swift")` | Sets the casting time. |
+| `meta.empower(spell)`, `meta.maximize(spell)` | Empowers or maximizes damage and healing that rolls dice. Both together give the maximum plus half a normal roll, in either order. |
+| `meta.addDamage(spell, formula)` | Adds damage to each action that deals damage, of the same type as its first damage. |
+| `meta.nonlethal(spell)` | Makes the spell's damage nonlethal. |
+| `meta.mapDice(formula, (count, faces) => ...)`, `meta.maximizeDice(formula)` | Rewrites each dice term of any formula, or maximizes them. |
+| `meta.spellLevel(spell)` | The level the spell counts as, before levels added by metamagic that doesn't raise it. |
+| `meta.damaging(spell)` | The spell's actions that deal damage (healing excluded). |
+| `meta.hasDescriptor(spell, "fire", "light")`, `meta.addDescriptor(spell, "evil")` | Checks for any of the descriptors, or adds descriptors. |
+| `meta.removeComponents(spell, "verbal")` | Drops verbal, somatic, material, focus, divine focus, thought, or emotion components. |
+| `meta.activation(spell, "swift")` | Sets the casting time, the unchained action cost with it. |
 | `meta.note(spell, "text")` | Adds a line to the spell's footnotes. |
 
 Extend Spell, for example, is one slot level and the script `meta.duration(spell, 2);`.

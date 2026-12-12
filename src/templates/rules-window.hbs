@@ -1,3 +1,22 @@
+{{#*inline "metaRule"}}
+<div class="{{@root.m}}-meta-rule" data-meta-rule="{{prefix}}">
+  <select name="{{prefix}}.test">
+    {{#each tests}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+  </select>
+  <label class="checkbox" data-tooltip="PF1ESB.Meta.Not"><input type="checkbox" name="{{prefix}}.not" {{checked not}}> {{localize "PF1ESB.Meta.Not"}}</label>
+  {{#if valueOptions}}
+  <multi-select name="{{prefix}}.values">
+    {{#each valueOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+  </multi-select>
+  {{/if}}
+  {{#if isText}}<input type="text" name="{{prefix}}.values" value="{{valueText}}" placeholder="{{localize "PF1ESB.Meta.ClassValues"}}">{{/if}}
+  {{#if hasMin}}<input type="number" name="{{prefix}}.min" value="{{min}}" min="0" step="1" data-tooltip="PF1ESB.Meta.Min" placeholder="{{localize "PF1ESB.Meta.Min"}}">{{/if}}
+  {{#if @root.editable}}
+  <a class="pfesb-row-control" data-action="deleteMetaRule" data-prefix="{{prefix}}" data-tooltip="PF1ESB.Meta.Delete"><i class="fa-solid fa-trash"></i></a>
+  {{/if}}
+</div>
+{{/inline}}
+
 {{#*inline "traits"}}
 <div class="form-group">
   <label>{{localize "PF1.SpellSchool"}}</label>
@@ -49,6 +68,55 @@
         <label class="checkbox" data-tooltip="PF1ESB.Meta.HeightenHint"><input type="checkbox" name="heighten" {{checked meta.heighten}}> {{localize "PF1ESB.Meta.Heighten"}}</label>
       </div>
       <p class="hint">{{localize "PF1ESB.Meta.ScriptHint"}}</p>
+
+      <h4 data-tooltip="PF1ESB.Meta.RequiresHint">{{localize "PF1ESB.Meta.Requires"}}</h4>
+      {{#each metaRequires}}{{> metaRule}}{{/each}}
+      {{#if editable}}
+      <button type="button" data-action="addMetaRule" data-list="req"><i class="fa-solid fa-plus"></i> {{localize "PF1ESB.Meta.AddRule"}}</button>
+      {{/if}}
+
+      <h4 data-tooltip="PF1ESB.Meta.LevelsIfHint">{{localize "PF1ESB.Meta.LevelsIf"}}</h4>
+      {{#each metaCosts}}
+      <div class="{{@root.m}}-meta-cost" data-meta-cost="{{index}}">
+        <div class="form-group">
+          <label>{{localize "PF1ESB.Meta.CostLevels"}}</label>
+          <div class="form-fields">
+            <input type="number" name="cost.{{index}}.levels" value="{{levels}}" min="0" step="1">
+            {{#if @root.editable}}
+            <a class="pfesb-row-control" data-action="addMetaRule" data-list="cost.{{index}}" data-tooltip="PF1ESB.Meta.AddRule"><i class="fa-solid fa-plus"></i></a>
+            <a class="pfesb-row-control" data-action="deleteMetaCost" data-index="{{index}}" data-tooltip="PF1ESB.Meta.Delete"><i class="fa-solid fa-trash"></i></a>
+            {{/if}}
+          </div>
+        </div>
+        {{#each rules}}{{> metaRule}}{{/each}}
+      </div>
+      {{/each}}
+      {{#if editable}}
+      <button type="button" data-action="addMetaCost"><i class="fa-solid fa-plus"></i> {{localize "PF1ESB.Meta.AddCost"}}</button>
+      {{/if}}
+
+      <h4 data-tooltip="PF1ESB.Meta.OptionsHint">{{localize "PF1ESB.Meta.Options"}}</h4>
+      {{#each metaOptions}}
+      <div class="form-group {{@root.m}}-numbers">
+        <label>{{localize "PF1ESB.Meta.OptionKey"}}</label>
+        <input type="text" name="option.{{index}}.key" value="{{key}}">
+        <label>{{localize "PF1ESB.Meta.OptionLabel"}}</label>
+        <input type="text" name="option.{{index}}.label" value="{{label}}">
+        {{#if @root.editable}}
+        <a class="pfesb-row-control" data-action="deleteMetaOption" data-index="{{index}}" data-tooltip="PF1ESB.Meta.Delete"><i class="fa-solid fa-trash"></i></a>
+        {{/if}}
+      </div>
+      {{/each}}
+      {{#if editable}}
+      <button type="button" data-action="addMetaOption"><i class="fa-solid fa-plus"></i> {{localize "PF1ESB.Meta.AddOption"}}</button>
+      {{/if}}
+
+      <div class="form-group {{m}}-numbers">
+        <label data-tooltip="PF1ESB.Meta.ChoiceHint">{{localize "PF1ESB.Meta.Choice"}}</label>
+        <input type="text" name="choice" value="{{meta.choice}}">
+        <label>{{localize "PF1ESB.Meta.ChoiceLabel"}}</label>
+        <input type="text" name="choiceLabel" value="{{meta.choiceLabel}}">
+      </div>
       {{/if}}
     </fieldset>
     {{/if}}

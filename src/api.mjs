@@ -51,6 +51,7 @@ import { openRules } from "./apps/rules-window.mjs";
 import { getGroups, getRules, getSubs, readRules, readSubs, ruleList, subList } from "./rules.mjs";
 import { castBySubstitution, castFlexible, flexOptions, sacrificeOptions } from "./substitute.mjs";
 import { applyMetamagic, castWithMetamagic, getMetamagics, helpers, readMetamagic, saveMetamagic } from "./metamagic.mjs";
+import { checkContext, checkMetamagic } from "./metamagic-rules.mjs";
 import {
   borrowedSections,
   borrowedSources,
@@ -162,6 +163,8 @@ export const api = {
    * - `applyMetamagic(data, list, metamagics, options)`: change a spell's data in place.
    * - `castWithMetamagic(actor, item)`: the cast-time prompt and cast, for books that cast
    *   from a pool.
+   * - `checkMetamagic(meta, spellData, checkContext(actor, bookId))`: whether a metamagic
+   *   fits a spell, `{ ok, reasons, unsure, by }`. §20.10
    */
   /**
    * Memory and borrowed spellbooks. §21
@@ -205,6 +208,8 @@ export const api = {
   saveMetamagic,
   applyMetamagic,
   castWithMetamagic,
+  checkMetamagic,
+  checkContext,
 
   /** Substitution: the rules for a book, what may be given up for a spell, and the cast. §15 */
   getSubs,

@@ -22,6 +22,7 @@ import { forget, getBookList, getEntries, getSection, getSources, learn, resolve
 import { MARKS, getActorSpells, getPreparation, planKey, setItemMark, setPreparation } from "../prepare.mjs";
 import { afterApply, clearPending, getPending, setPending } from "../pending.mjs";
 import { chooseMetamagic, getMetamagics, metaLabels, metaLevels } from "../metamagic.mjs";
+import { checkContext } from "../metamagic-rules.mjs";
 import { CHECK, checkSpell, getPool, resolveBorrowed, setCheck, syncKnown } from "../borrow.mjs";
 import { syncRuleOffsets } from "../sync.mjs";
 import { DEFAULT_GROUP, costOf, getGroups, getRules, groupOfGranted, knownBonus, matches } from "../rules.mjs";
@@ -114,6 +115,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   #groups = [];
   /** The metamagics the actor has, as of the last draw. §20 */
   #metamagics = [];
+  /** What a metamagic check reads besides the spell: the caster and the book. §20.10 */
+  #metaCtx = null;
   /** Whether the list is pooled from spellbooks and memory, as a Learned book's is. §21 */
   #pooled = false;
   /** A check on a borrowed spell is being rolled. */
@@ -277,7 +280,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         count,
         name: source.name,
         img: source.img,
-        level: granted ? source.level : Math.min(9, source.level + metaLevels(line.meta, this.#metamagics).added),
+        level: granted ? source.level : Math.min(9, source.level + metaLevels(line.meta, this.#metamagics, source, this.#metaCtx).added),
         combat: line.combat ?? source.combat ?? false,
         quick: line.quick ?? source.quick ?? false,
       });
@@ -314,6 +317,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#rules = rules;
     this.#groups = groups;
     this.#metamagics = getMetamagics(actor);
+    this.#metaCtx = checkContext(actor, bookId);
     const kind = game.i18n.localize(isSchoolBook(actor, bookId) ? "PF1.School" : "PF1.Domain");
     const specialLabel = t("PF1ESB.Prep.SpecialSpells", { kind });
     // The group a staged line sits in, or null for an ordinary slot.
@@ -376,7 +380,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         key,
         row: `L:${key}`,
         group: groupKey(line),
-        metaLabels: metaLabels(line.meta, this.#metamagics),
+        metaLabels: metaLabels(line.meta, this.#metamagics, entry, this.#metaCtx),
         costly: line.cost > 1,
         atCap: line.count >= this.#cap,
         overMax: max !== null && totals.get(spellId(line)) > max,
@@ -708,7 +712,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       name: entry.name,
       img: entry.img,
       // A spell with metamagic is prepared in the higher slot it needs. §20
-      level: Math.min(9, entry.level + metaLevels(meta, this.#metamagics).added),
+      level: Math.min(9, entry.level + metaLevels(meta, this.#metamagics, entry, this.#metaCtx).added),
       combat: !!entry.combat,
       quick: !!entry.quick,
     });
@@ -810,15 +814,21 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const row = target.closest("[data-uuid]");
     const entry = this.#lookup(row.dataset.uuid);
     if (!entry || !this.#metamagics.length) return;
+    // The whole spell, for the checks its index entry can't answer. §20.10.4
+    const doc = await fromUuid(row.dataset.uuid).catch(() => null);
+    const spell = doc?.toObject?.() ?? entry;
+    const ctx = this.#metaCtx ?? checkContext(this.#actor, this.#bookId);
     const meta = await chooseMetamagic(this.#metamagics, {
       title: t("PF1ESB.Meta.PrepareTitle", { name: entry.name }),
+      spell,
+      ctx,
       summary: (added) => {
         const level = entry.level + added;
         return level > 9 ? t("PF1ESB.Meta.TooHigh") : t("PF1ESB.Meta.PrepareSlot", { level: levelLabel(level) });
       },
     });
     if (!meta) return;
-    if (entry.level + metaLevels(meta, this.#metamagics).added > 9) {
+    if (entry.level + metaLevels(meta, this.#metamagics, spell, ctx).added > 9) {
       return void ui.notifications.warn("PF1ESB.Meta.TooHigh", { localize: true });
     }
     await this.#addSpell(row.dataset.uuid, row.dataset.rule || null, meta);
