@@ -189,7 +189,8 @@ gives the extra room to the spellbook, which flows into more columns.
 - **Click a spell's name** on either side to show its details under it. The edit icon opens the
   spell in its own window.
 - **Change how many times it is prepared** with the minus and plus, or type a number. A class that
-  prepares each spell once, like the arcanist, has no count.
+  prepares each spell once, like the arcanist, has no count. Neither does a cantrip, or any spell
+  cast at will: it is prepared or not.
 - Each level shows how many slots are used out of how many the character has. Going over is
   marked, not prevented.
 - A spell with a `maxPrepared` dictionary flag on its Advanced tab, such as `2`, warns when it
@@ -229,6 +230,7 @@ cost more. Rules are edited in two places:
 | **Chosen when cast** | Only with the box above ticked. The slot is left open, and any of the group's spells can be cast from it. See [Flexible slots](#flexible-slots). |
 | **Spell School**, **Subschool**, **Descriptor** | Which spells fit. Every kind you fill in must fit, and one match within a kind is enough. A descriptor also fits a spell whose descriptor lists it among others, such as "air, earth, fire, or water". |
 | **Descriptor contains** | Text a descriptor must contain, for descriptors that are not in the list. Counts with **Descriptor** as one kind. |
+| **Spells** | Spells dropped onto the rule that fit whatever their traits, such as an elemental school's list. A spell fits if it matches the traits or is on the list. |
 | **Slots per level** | Special slots the group has at each spell level. |
 | **Extra spells** | For a class that prepares each spell once, like the arcanist: extra spells per level that must fit the rule. |
 | **Slot cost** | Slots a fitting spell takes in an ordinary slot. Set 2 for a wizard's opposition schools. |
@@ -328,8 +330,36 @@ its Spellcasting section, and press **Edit rules**. Tick **This feat is a metama
 | `meta.removeComponents(spell, "verbal")` | Drops verbal, somatic, material, focus, divine focus, thought, or emotion components. |
 | `meta.activation(spell, "swift")` | Sets the casting time, the unchained action cost with it. |
 | `meta.note(spell, "text")` | Adds a line to the spell's footnotes. |
+| `meta.addScript(spell, "use", code, name)` | Gives the spell a script call of its own, run when it is used (`"use"`, where `shared.reject = true` calls the card off, or `"postUse"`). |
+| `meta.addCastScript(spell, code)` | Code run as the cast starts, before the caster level and DC are worked out: `rollData.cl += 1; rollData.dcBonus += 1`. |
+| `meta.facts(spell)` | The facts the database wrote on the spell (target, area, save effect, spell resistance, themes). |
 
 Extend Spell, for example, is one slot level and the script `meta.duration(spell, 2);`.
+
+The rule editor's metamagic block also holds:
+
+| Setting | What it does |
+|---|---|
+| **Requirements** | Rules a spell must pass, such as descriptor fire, a save, range touch or close, duration timed for at least 2 rounds, or an area. **Not** turns a rule around. Each rule's values are any-of; every rule must pass. |
+| **Cost by spell** | A different slot cost for spells that pass its rules, as Tenebrous Spell costs nothing extra for darkness spells. The first that passes wins. Use school, subschool, or descriptor rules, which the Prepare window can read. |
+| **Options** | Picked beside the metamagic when it is applied, such as Elemental Spell's replace or split. The script reads the key as `option`. |
+| **Choice** | Set when the feat was added, such as Elemental Spell's energy. The feat becomes its own metamagic per choice: "Elemental (Fire)". |
+
+**When a spell fails a requirement**, the metamagic is greyed in the prompt with the reason under
+its name. It can still be ticked, after a confirmation. A requirement the spell's data can't
+answer is marked with a question mark and allowed. When one metamagic changes what the next one
+sees (Authoritative adds lawful, which Tumultuous refuses), the spell's footnotes name the conflict.
+
+**A spell's own say**: its Advanced tab has a collapsed **Metamagic** section. It shows the facts
+the database wrote on the spell, read-only, and two lists: metamagics the spell always takes and
+metamagics it never takes, whatever their requirements say.
+
+**Held casts.** Echoing, Delayed, Contingent, and Familiar Spell leave a cast for later. A held
+cast sits on the Spells tab with a tag saying what kind it is and how long it has left. Casting it
+spends nothing, and it is gone after one use, or when it expires: Delayed after 1 minute per spell
+level, Contingent after 10 minutes per caster level, Echoing at the next rest. A Contingent Spell
+puts a buff on its target. The buff's **Trigger** casts the held spell on that creature, for the GM
+or the caster's owner.
 
 A character has every metamagic whose feat is on their sheet.
 
@@ -483,8 +513,12 @@ the ordinary Prepare Spells window, with a link to discard it.
 | `getMetamagics(actor)` | The metamagics the character has, each with its settings and the key that names it. |
 | `readMetamagic(item)`, `saveMetamagic(item, settings)` | Read or write a feat's metamagic settings. |
 | `metamagic` | The helpers a metamagic script gets as `meta`. |
-| `await applyMetamagic(data, list, metamagics, options)` | Changes a spell's item data in place, running each feat's Metamagic script calls. `list` holds keys from `getMetamagics`, with `key:n` for one whose levels are chosen. Pass `{ spontaneous: true }` for metamagic added at casting. |
+| `await applyMetamagic(data, list, metamagics, options)` | Changes a spell's item data in place, running each feat's Metamagic script calls. `list` holds keys from `getMetamagics`, with `key:n` for one whose levels are chosen and `:option` after either for one with options. Pass `{ spontaneous: true }` for metamagic added at casting. |
 | `castWithMetamagic(actor, item)` | Asks which metamagics to add, casts the spell with them, and takes the cast from the higher level. For classes that cast from a pool. |
+| `checkMetamagic(meta, spellData, checkContext(actor, bookId))` | Whether a metamagic fits a spell: `{ ok, reasons, unsure, by }`. |
+| `await holdCast(actor, data, options)` | Makes a held cast. Options: `kind`, `expires` (world time), `rest`, `activation`, `label`, `targets`, `pay`. |
+| `getHeld(actor, kind)`, `heldOf(item)`, `spendHeld(item)` | The held casts a character has, an item's held settings, and ending one. |
+| `triggerContingent(buff)` | Casts the held spell a Contingent Spell buff is waiting on. |
 
 ### Hooks
 

@@ -217,7 +217,8 @@ const CHECKS = {
     return allGroups([
       groups.type ? anyOf(groups.type, saving.map((action) => action.save.type)) : true,
       groups.effect ? (effects.length ? anyOf(groups.effect, effects) : null) : true,
-      groups.harmless ? saving.some((action) => action.save.harmless === true) : true,
+      // PF1's flag, or the save line's own "(harmless)", which the data often keeps instead.
+      groups.harmless ? saving.some((action) => action.save.harmless === true || /harmless/i.test(action.save.description ?? "")) : true,
     ]);
   },
 

@@ -19,7 +19,7 @@
   </div>
   <span class="pfesb-col-act">
     {{#if @root.editable}}
-    {{#unless @root.single}}
+    {{#unless single}}
     <a class="pfesb-row-control{{#if atCap}} pfesb-disabled{{/if}}" data-action="increase"><i class="fa-solid fa-plus"></i></a>
     <input type="number" class="{{@root.m}}-count" value="{{count}}" min="0" step="1">
     <a class="pfesb-row-control{{#if atFloor}}{{#if fixed}} pfesb-disabled{{/if}}{{/if}}" data-action="decrease"><i class="fa-solid fa-minus"></i></a>
@@ -60,7 +60,7 @@
     {{else if @root.canAdd}}
     <a class="pfesb-row-control{{#if added}} pfesb-added{{else if addOff}} pfesb-disabled{{/if}}" data-action="add" data-tooltip="{{#if added}}PF1ESB.Prep.Added{{else}}PF1ESB.Prep.Add{{/if}}"><i class="fa-solid fa-plus"></i></a>
     {{#if @root.canMeta}}
-    <a class="pfesb-row-control{{#if addOff}} pfesb-disabled{{/if}}" data-action="addMeta" data-tooltip="PF1ESB.Meta.Add"><i class="fa-solid fa-angles-up"></i></a>
+    <a class="pfesb-row-control{{#if metaOff}} pfesb-disabled{{/if}}" data-action="addMeta" data-tooltip="PF1ESB.Meta.Add"><i class="fa-solid fa-angles-up"></i></a>
     {{/if}}
     {{/if}}
     {{/unless}}{{/if}}
@@ -69,7 +69,7 @@
     {{#if viaIcon}}<i class="fa-solid {{viaIcon}} pfesb-via-icon{{#if barred}} pfesb-barred{{/if}}" {{#if checkState}}data-check="{{checkState}}"{{/if}} data-tooltip="{{viaTip}}"></i>{{/if}}
     {{#if offList}}<i class="fa-solid fa-triangle-exclamation pfesb-offlist-icon" data-tooltip="PF1ESB.Book.OffList"></i>{{/if}}
     {{#if costly}}<span class="pfesb-row-cost" data-tooltip="PF1ESB.Prep.Cost">&times;{{cost}}</span>{{/if}}
-    {{#unless @root.single}}{{#if planned}}<span class="pfesb-row-times">{{planned}}</span>{{/if}}{{/unless}}
+    {{#unless single}}{{#if planned}}<span class="pfesb-row-times">{{planned}}</span>{{/if}}{{/unless}}
   </span>
   <span class="pfesb-col-tools">
     <a class="pfesb-row-control" data-action="view" data-tooltip="PF1ESB.Book.Edit"><i class="fa-solid fa-edit"></i></a>

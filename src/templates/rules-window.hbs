@@ -17,6 +17,20 @@
 </div>
 {{/inline}}
 
+{{#*inline "spellList"}}
+<ol class="{{@root.m}}-spells">
+  {{#each spells}}
+  <li data-uuid="{{uuid}}">
+    <span>{{name}}</span>
+    {{#if @root.editable}}
+    <a class="pfesb-row-control" data-action="removeSpell" data-tooltip="PF1ESB.Prep.Remove"><i class="fa-solid fa-xmark"></i></a>
+    {{/if}}
+  </li>
+  {{/each}}
+</ol>
+<p class="hint">{{localize dropHint}}</p>
+{{/inline}}
+
 {{#*inline "traits"}}
 <div class="form-group">
   <label>{{localize "PF1.SpellSchool"}}</label>
@@ -145,7 +159,7 @@
       <div class="form-group">
         <label class="checkbox" data-tooltip="PF1ESB.Rules.FlexibleHint"><input type="checkbox" name="flexible" {{checked flexible}}> {{localize "PF1ESB.Rules.Flexible"}}</label>
       </div>
-      {{else}}{{> traits}}{{/if}}
+      {{else}}{{> traits}}{{> spellList dropHint="PF1ESB.Rules.DropHint"}}{{/if}}
 
       <div class="form-group {{@root.m}}-numbers">
         <label data-tooltip="PF1ESB.Rules.SlotsHint">{{localize "PF1ESB.Rules.Slots"}}</label>
@@ -198,19 +212,7 @@
 
       {{#if byTraits}}{{> traits}}{{/if}}
 
-      {{#if bySpells}}
-      <ol class="{{@root.m}}-spells">
-        {{#each spells}}
-        <li data-uuid="{{uuid}}">
-          <span>{{name}}</span>
-          {{#if @root.editable}}
-          <a class="pfesb-row-control" data-action="removeSpell" data-tooltip="PF1ESB.Prep.Remove"><i class="fa-solid fa-xmark"></i></a>
-          {{/if}}
-        </li>
-        {{/each}}
-      </ol>
-      <p class="hint">{{localize "PF1ESB.Sub.DropHint"}}</p>
-      {{/if}}
+      {{#if bySpells}}{{> spellList dropHint="PF1ESB.Sub.DropHint"}}{{/if}}
 
       <div class="form-group">
         <label class="checkbox"><input type="checkbox" name="sacrificeDomain" {{checked sacrificeDomain}}> {{localize "PF1ESB.Sub.SacrificeDomain"}}</label>

@@ -24,6 +24,7 @@ const INDEX_FIELDS = [
   "system.school",
   "system.subschool",
   "system.descriptors",
+  "system.atWill",
 ];
 
 /** How a spell is charged against a book's pages. */
@@ -464,6 +465,8 @@ export async function resolveEntries(entries, tag) {
       subschools: traitsOf(found).subschools,
       descriptors: traitsOf(found).descriptors,
       level: spellLevelFor(found, tag),
+      // Cast at will: prepared once or not at all, like a cantrip.
+      atWill: found.system?.atWill === true,
       // Whether the class list names the spell at all.
       onList: isOnList(found, tag),
     };

@@ -47,6 +47,11 @@ const MARK_NAMES = Object.keys(MARKS);
 const grantedKey = (itemId) => `item:${itemId}`;
 /** One spell, whatever slot or rule its lines are staged under. */
 const spellId = (line) => (line.granted ? grantedKey(line.itemId) : line.uuid);
+/**
+ * A spell cast at will, such as a cantrip, is prepared or not: a second preparation
+ * adds no casts. A cantrip raised by metamagic takes an ordinary slot again.
+ */
+const atWill = (line) => line.level === 0 || line.atWill === true;
 /** The picker's choice for spells that need no spellbook: held in memory, or granted. */
 const LOOSE = "none";
 
@@ -177,6 +182,11 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     return new Promise((resolve) => this.#waiting.push(resolve));
   }
 
+  /** Most times one line may be staged: once for a spell cast at will, else the book's cap. */
+  #capOf(line) {
+    return atWill(line) ? 1 : this.#cap;
+  }
+
   /** In fill mode, the count a line can't go below: what is on the actor now. */
   #floor(key) {
     return this.#mode === MODE.fill ? this.#actual().get(key)?.count ?? 0 : 0;
@@ -253,7 +263,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const plan = new Map();
     let skipped = 0;
     for (const line of lines ?? []) {
-      const count = Math.min(this.#cap, Math.max(1, Math.floor(Number(line.count) || 1)));
+      const count = Math.max(1, Math.floor(Number(line.count) || 1));
       const granted = !!line.itemId && !line.uuid;
       // A granted spell may have been recreated since; fall back to its name.
       const source = granted
@@ -268,7 +278,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       const slot = (granted ? source.marked : group) ? SLOT.special : SLOT.regular;
       const rule = group?.key ?? null;
       const key = granted ? grantedKey(source.itemId) : planKey(line.uuid, slot, line.meta, rule);
-      plan.set(key, {
+      const staged = {
         granted,
         itemId: granted ? source.itemId : null,
         uuid: source.uuid,
@@ -283,7 +293,10 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         level: granted ? source.level : Math.min(9, source.level + metaLevels(line.meta, this.#metamagics, source, this.#metaCtx).added),
         combat: line.combat ?? source.combat ?? false,
         quick: line.quick ?? source.quick ?? false,
-      });
+        atWill: !granted && source.atWill === true,
+      };
+      staged.count = Math.min(this.#capOf(staged), count);
+      plan.set(key, staged);
     }
     return { plan, skipped };
   }
@@ -370,6 +383,13 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const plannedCount = new Map();
     const totals = this.#spellTotals();
     for (const [key, line] of this.#plan) {
+      // A cantrip prepared twice before this rule, or by hand, comes down to once.
+      // Filling never takes away what is on the actor.
+      const cap = this.#capOf(line);
+      if (line.count > cap && !fill) {
+        line.count = cap;
+        this.#dirty = true;
+      }
       const max = this.#maxPrepared(line);
       // An ordinary slot's cost follows the rules as they stand now.
       const entry = line.granted ? null : this.#lookup(line.uuid);
@@ -382,7 +402,8 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         group: groupKey(line),
         metaLabels: metaLabels(line.meta, this.#metamagics, entry, this.#metaCtx),
         costly: line.cost > 1,
-        atCap: line.count >= this.#cap,
+        atCap: line.count >= cap,
+        single: cap === 1,
         overMax: max !== null && totals.get(spellId(line)) > max,
         maxTip: max !== null ? t("PF1ESB.Prep.MaxPrepared", { n: max }) : "",
         // A spell already on the actor can be added to but not reduced while filling.
@@ -463,12 +484,19 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       return {};
     };
     const withPlanned = (id, entry, extra = {}) => {
-      const count = plannedCount.get(id) ?? 0;
       const via = viaOf(entry);
-      const atCap = count >= this.#cap;
-      // A book that prepares each spell once shows a staged spell by a green plus, not a count.
-      const added = this.#cap === 1 && count > 0;
-      return { ...entry, ...via, ...extra, row: `R:${id}`, planned: count, atCap, added, addOff: atCap || !!via.barred || !!via.unknown };
+      const single = atWill(entry) || this.#cap === 1;
+      // An at-will spell is judged by its plain line alone: one raised by metamagic is
+      // another preparation and leaves the plain one free to add.
+      const plain = atWill(entry) && !extra.granted ? this.#plan.get(planKey(entry.uuid, extra.rule ? SLOT.special : SLOT.regular, [], extra.rule ?? null)) : null;
+      const count = atWill(entry) && !extra.granted ? plain?.count ?? 0 : plannedCount.get(id) ?? 0;
+      const atCap = count >= (single ? 1 : this.#cap);
+      // A spell prepared only once shows as staged by a green plus, not a count.
+      const added = single && count > 0;
+      const blocked = !!via.barred || !!via.unknown;
+      // Metamagic makes another line, so a staged at-will spell can still take it.
+      const metaOff = blocked || (atCap && !atWill(entry));
+      return { ...entry, ...via, ...extra, row: `R:${id}`, planned: count, single, atCap, added, addOff: atCap || blocked, metaOff };
     };
     const claims = new Map(specials.map((spell) => [spell.itemId, groupOfGranted(actor, actor.items.get(spell.itemId), groups)]));
     // The loadout can draw on every spellbook at once; the picker only narrows what is
@@ -566,7 +594,6 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       // A favored list takes any spell of the class, so each level can be browsed. §13.12
       open: this.#open && this.#canAdd,
       canMeta: this.#canAdd && this.#metamagics.length > 0,
-      single: this.#cap === 1,
       dirty: this.#dirty,
       hasLines: this.#plan.size > 0,
       modeNote,
@@ -715,6 +742,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       level: Math.min(9, entry.level + metaLevels(meta, this.#metamagics, entry, this.#metaCtx).added),
       combat: !!entry.combat,
       quick: !!entry.quick,
+      atWill: entry.atWill === true,
     });
   }
 
@@ -743,7 +771,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   #bump(key, fresh) {
     const line = this.#plan.get(key);
     if (line) {
-      if (line.count >= this.#cap) return;
+      if (line.count >= this.#capOf(line)) return;
       line.count++;
     } else {
       this.#plan.set(key, { ...fresh, count: 1 });
@@ -755,7 +783,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   #setCount(key, count) {
     const line = this.#plan.get(key);
     if (!line) return;
-    const next = Math.min(this.#cap, Math.max(this.#floor(key), Math.floor(Number(count) || 0)));
+    const next = Math.min(this.#capOf(line), Math.max(this.#floor(key), Math.floor(Number(count) || 0)));
     const raised = next > line.count;
     if (next === 0) this.#plan.delete(key);
     else line.count = next;

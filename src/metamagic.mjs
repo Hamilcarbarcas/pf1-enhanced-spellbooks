@@ -6,6 +6,7 @@
 
 import { LOG, MODULE_ID } from "./const.mjs";
 import { bookData } from "./books.mjs";
+import { SCRIPT_PREFIX, watchCast } from "./held.mjs";
 import {
   checkContext,
   checkMetamagic,
@@ -406,6 +407,39 @@ export const helpers = {
     spell.system.attackNotes = [...(spell.system.attackNotes ?? []), String(text)];
   },
 
+  /**
+   * Give the spell a script call of its own, run when it is used: "use" (before its card,
+   * where `shared.reject = true` calls the card off) or "postUse". `name` is the metamagic's;
+   * a held cast drops these, so it doesn't hold or echo again. §20.11.1
+   */
+  addScript(spell, category, code, name = "") {
+    const system = (spell.system ??= {});
+    system.scriptCalls = [...(system.scriptCalls ?? [])];
+    system.scriptCalls.push({
+      _id: foundry.utils.randomID(16),
+      name: `${SCRIPT_PREFIX}${name}`,
+      img: "icons/svg/book.svg",
+      type: "script",
+      category,
+      value: String(code),
+    });
+  },
+
+  /**
+   * Code to run as the spell's cast starts, before the system works out its caster level
+   * and DC: `rollData.cl += 1; rollData.dcBonus += 1`. Synchronous, with `actionUse`, `shared`,
+   * `rollData`, `item`, `actor`, and `token` in scope. §20.11.1
+   */
+  addCastScript(spell, code) {
+    const path = `flags.${MODULE_ID}.castScripts`;
+    foundry.utils.setProperty(spell, path, [...(foundry.utils.getProperty(spell, path) ?? []), String(code)]);
+  },
+
+  /** The spell's facts from the database (`flags.pf1-enhanced-spellbooks.facts`), or {}. §20.10.3 */
+  facts(spell) {
+    return spell?.flags?.[MODULE_ID]?.facts ?? {};
+  },
+
   /** Every action's data, for a script that needs more than the helpers above. */
   actions: actionsOf,
 };
@@ -602,9 +636,10 @@ export async function castWithMetamagic(actor, item) {
     // Flags too: a script may add to them (astora-mod's Buff Delivery entries). §20.9
     const changed = item.clone({ name: data.name, system: data.system, flags: data.flags }, { keepId: true });
 
-    // Free of its own cast: the higher level pays, below.
-    const result = await changed.use({ cost: 0 });
-    if (!result || result.err || result.reject) return;
+    // Free of its own cast: the higher level pays, below. A cast a metamagic held (Delayed,
+    // Familiar) calls its card off, and still takes the slot. §20.11.1
+    const { result, held } = await watchCast(changed, () => changed.use({ cost: 0 }));
+    if (!held && (!result || result.err || result.reject)) return;
 
     await actor.update({
       [`system.attributes.spells.spellbooks.${bookId}.spells.spell${level}.value`]: Math.max(0, left(level) - 1),

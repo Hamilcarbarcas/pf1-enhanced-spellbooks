@@ -189,6 +189,7 @@
       "Flexible": "Chosen when cast",
       "FlexibleHint": "The slot is left open, and any of these spells can be cast from it.",
       "UnnamedSlot": "Unnamed slot rule",
+      "DropHint": "Drop spells here that fit besides the traits above, such as an elemental school's list.",
       "Close": "Close"
     },
     "Sub": {
@@ -419,6 +420,22 @@
         "Name": "Prepare spells only after a rest",
         "Hint": "Apply in the Prepare Spells window works only once a rest has offered it: from the chat card after resting, or through a rest manager. Loadouts can still be planned and saved at any time. A GM can always apply."
       }
+    },
+    "Held": {
+      "ScriptName": "Held cast: spent on use",
+      "Tooltip": "A held cast: casting it spends nothing, and it is gone after one use.",
+      "Minutes": "{n} min left",
+      "Rounds": "{n} rounds left",
+      "UntilRest": "until rest",
+      "Kind": {
+        "echo": "Echo",
+        "delayed": "Delayed",
+        "contingent": "Contingent",
+        "familiar": "Familiar"
+      },
+      "NoCaster": "This buff doesn't say who cast it.",
+      "NoContingent": "{caster} holds no contingent spell for this creature.",
+      "AskGM": "The contingent spell is {caster}'s to cast. Ask the GM to trigger it."
     }
   }
 }

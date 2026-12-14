@@ -14,6 +14,18 @@ const GRANT_PARENT = "grantParent";
 const asInt = (value, min = 0) => Math.max(min, Math.floor(Number(value) || 0));
 const asKeys = (value) => [...new Set((Array.isArray(value) ? value : []).map((v) => String(v).trim()).filter(Boolean))];
 
+/** A list of spells as `{ uuid, name }`, each named by its source. */
+const asSpells = (value) =>
+  (Array.isArray(value) ? value : [])
+    .filter((spell) => spell?.uuid)
+    .map((spell) => ({ uuid: String(spell.uuid), name: String(spell.name ?? "") }));
+
+/** Whether a spell is one of a list, by source uuid or by name. */
+const inSpellList = (list, spell) => {
+  const name = String(spell?.name ?? "");
+  return list.some((own) => (spell?.uuid && own.uuid === spell.uuid) || (!!own.name && own.name === name));
+};
+
 /** A rule with every field present. */
 export function normalizeRule(raw, id) {
   return {
@@ -28,6 +40,8 @@ export function normalizeRule(raw, id) {
     descriptors: asKeys(raw?.descriptors),
     // Free text a descriptor must contain, for ones the list above doesn't have.
     descriptorText: typeof raw?.descriptorText === "string" ? raw.descriptorText.trim() : "",
+    // Named spells that fit as well as the traits above, as an elemental school's list.
+    spells: asSpells(raw?.spells),
     // Special slots per spell level.
     slots: asInt(raw?.slots),
     // Extra spells per level that must come from this rule. Hybrid books only. §14.2
@@ -134,9 +148,9 @@ export function traitsFit(spec, spell) {
   return hit(spec.schools, [traits.school]) && hit(spec.subschools, traits.subschools) && descriptorHit;
 }
 
-/** Whether a spell fits a slot rule. */
+/** Whether a spell fits a slot rule: its traits, or its own list. */
 export function matches(rule, spell) {
-  return traitsFit(rule, spell);
+  return traitsFit(rule, spell) || inSpellList(rule.spells ?? [], spell);
 }
 
 /** What a spell costs in an ordinary slot: the highest cost among the rules it fits. */
@@ -278,9 +292,7 @@ export function normalizeSub(raw, id) {
     descriptors: asKeys(raw?.descriptors),
     descriptorText: typeof raw?.descriptorText === "string" ? raw.descriptorText.trim() : "",
     // For kind "spells": the spells themselves.
-    spells: (Array.isArray(raw?.spells) ? raw.spells : [])
-      .filter((spell) => spell?.uuid)
-      .map((spell) => ({ uuid: String(spell.uuid), name: String(spell.name ?? "") })),
+    spells: asSpells(raw?.spells),
     // Whether a marked spell may be the one given up.
     sacrificeDomain: raw?.sacrificeDomain === true,
   };
@@ -337,5 +349,5 @@ export function subMatches(sub, spell) {
   if (sub.kind === SUB_KIND.name) return !!sub.text && name.toLowerCase().includes(sub.text.toLowerCase());
   if (sub.kind === SUB_KIND.domain) return spell?.marked === true;
   if (sub.kind === SUB_KIND.traits) return traitsFit(sub, spell);
-  return sub.spells.some((own) => (spell?.uuid && own.uuid === spell.uuid) || (!!own.name && own.name === name));
+  return inSpellList(sub.spells, spell);
 }

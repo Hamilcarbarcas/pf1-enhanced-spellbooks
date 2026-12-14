@@ -6,6 +6,8 @@ matching each release tag.
 ## [Unreleased]
 
 ### Added
+- **Spell lists on slot rules**: spells dropped onto a slot rule fit it whatever their traits,
+  for a group filled from a fixed list, such as a wizard's elemental school slot.
 - **`pf1-enhanced-spellbooks.learned` hook**, fired after spells are added to a spellbook item
   or a favored list, with how they came (`via`: drop, favor, memory, or api). `learn` takes
   `{ via }` as a third argument.
@@ -68,6 +70,12 @@ matching each release tag.
   tab.
   Scripts get helpers for duration, range, area, damage (Empower and Maximize combine as the rules
   say), components, casting time, and footnotes.
+  A metamagic carries requirements a spell must pass: one that fails is greyed in the prompt with
+  its reason, and can still be applied. A spell can always or never take a metamagic, from a
+  Metamagic section on its Advanced tab, which also shows the facts the database wrote on it.
+  Metamagic can cost differently by spell, offer options when applied, and carry a choice made
+  when the feat was added. Echoing, Delayed, Contingent, and Familiar Spell leave held casts: free
+  to cast once, gone when used or expired.
 - A spell a feature grants through PF1 Enhanced Links can be prepared straight from the
   character, in an ordinary slot, and counts as known.
 - **Memory**: a spell of a character's own spellbook can be marked as prepared from memory, with
@@ -114,6 +122,9 @@ matching each release tag.
 - The spellbook item's **Spellbook** settings section moved from the Details tab to the Advanced tab (shared sheet kit 1.7.0).
 - Two classes that choose the same spellbook item no longer share one list: choosing a book
   written for another class adds a section for the new class.
+- A cantrip, or any spell cast at will, is prepared once or not at all in the Prepare Spells
+  window: it shows a green plus when staged and no count. A cantrip with metamagic that raises
+  its level is counted as usual. A loadout that prepared one more than once comes down to once.
 
 ### Fixed
 - Browsing from the Spellbook window opens on the spell list the class uses (wizard for an

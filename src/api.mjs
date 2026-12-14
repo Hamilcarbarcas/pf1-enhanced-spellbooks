@@ -52,6 +52,7 @@ import { getGroups, getRules, getSubs, readRules, readSubs, ruleList, subList } 
 import { castBySubstitution, castFlexible, flexOptions, sacrificeOptions } from "./substitute.mjs";
 import { applyMetamagic, castWithMetamagic, getMetamagics, helpers, readMetamagic, saveMetamagic } from "./metamagic.mjs";
 import { checkContext, checkMetamagic } from "./metamagic-rules.mjs";
+import { getHeld, heldOf, holdCast, spendHeld, triggerContingent } from "./held.mjs";
 import {
   borrowedSections,
   borrowedSources,
@@ -210,6 +211,17 @@ export const api = {
   castWithMetamagic,
   checkMetamagic,
   checkContext,
+  /**
+   * Held casts (Echoing, Delayed, Contingent, Familiar). §20.11.1
+   * - `holdCast(actor, data, { kind, expires, rest, activation, label, targets, pay })`
+   * - `getHeld(actor, kind?)`, `heldOf(item)`, `spendHeld(item)`
+   * - `triggerContingent(buff)`: Contingent Spell's buff action.
+   */
+  holdCast,
+  triggerContingent,
+  getHeld,
+  heldOf,
+  spendHeld,
 
   /** Substitution: the rules for a book, what may be given up for a spell, and the cast. §15 */
   getSubs,

@@ -180,6 +180,8 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         event.stopPropagation();
         this.#saveRule(block);
       });
+      block.addEventListener("dragover", (event) => event.preventDefault());
+      block.addEventListener("drop", (event) => this.#onDropSpell(event, block));
     }
     this.element.querySelector("[data-meta]")?.addEventListener("change", (event) => {
       event.stopPropagation();
@@ -195,8 +197,9 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     }
   }
 
-  /** Write one slot rule from its fields. */
-  async #saveRule(block) {
+  /** Write one slot rule from its fields. Its spells are kept as stored. */
+  async #saveRule(block, spells = null) {
+    const stored = readRules(this.#rules).find((rule) => rule.id === block.dataset.rule);
     const field = (name) => block.querySelector(`[name="${name}"]`);
     const many = (name) => {
       const value = field(name)?.value;
@@ -211,6 +214,7 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         subschools: many("subschools"),
         descriptors: many("descriptors"),
         descriptorText: field("descriptorText")?.value,
+        spells: spells ?? stored?.spells ?? [],
         slots: field("slots")?.value,
         known: field("known")?.value,
         cost: field("cost")?.value,
@@ -349,11 +353,22 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     }
   }
 
-  /** A spell dropped on a substitution rule that names its spells. */
+  /** The stored rule a block draws, and how to write it with new spells. */
+  #blockRule(block) {
+    if (block.dataset.rule) {
+      const stored = readRules(this.#rules).find((rule) => rule.id === block.dataset.rule);
+      // A granted rule takes its spells from the character, so it has no list.
+      return { stored, open: !!stored && !stored.granted, save: (spells) => this.#saveRule(block, spells) };
+    }
+    const stored = readSubs(this.#subs).find((sub) => sub.id === block.dataset.sub);
+    return { stored, open: stored?.kind === SUB_KIND.spells, save: (spells) => this.#saveSub(block, spells) };
+  }
+
+  /** A spell dropped on a slot rule, or on a substitution rule that names its spells. */
   async #onDropSpell(event, block) {
     event.preventDefault();
-    const stored = readSubs(this.#subs).find((sub) => sub.id === block.dataset.sub);
-    if (stored?.kind !== SUB_KIND.spells) return;
+    const { stored, open, save } = this.#blockRule(block);
+    if (!open) return;
     const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
     if (data?.type !== "Item" || !data.uuid) return;
     const doc = await fromUuid(data.uuid).catch(() => null);
@@ -361,7 +376,7 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     // A spell on a character is named by where it came from, so the rule outlives it.
     const uuid = doc.isEmbedded ? doc._stats?.compendiumSource ?? doc.uuid : doc.uuid;
     if (stored.spells.some((spell) => spell.uuid === uuid)) return;
-    await this.#saveSub(block, [...stored.spells, { uuid, name: doc.name }]);
+    await save([...stored.spells, { uuid, name: doc.name }]);
   }
 
   static async #addRule() {
@@ -393,14 +408,11 @@ class RulesWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static async #removeSpell(event, target) {
-    const block = target.closest("[data-sub]");
-    const stored = readSubs(this.#subs).find((sub) => sub.id === block.dataset.sub);
+    const block = target.closest("[data-rule], [data-sub]");
+    const { stored, save } = this.#blockRule(block);
     if (!stored) return;
     const uuid = target.closest("[data-uuid]").dataset.uuid;
-    await this.#saveSub(
-      block,
-      stored.spells.filter((spell) => spell.uuid !== uuid)
-    );
+    await save(stored.spells.filter((spell) => spell.uuid !== uuid));
   }
 
   _onClose(options) {

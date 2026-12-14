@@ -1023,3 +1023,15 @@
 .pf1.sheet.item .pfesb-spell-meta h4 {
   margin: 0.25rem 0;
 }
+
+/* A held cast's row on the Spells tab: its kind and time left (DESIGN.md §20.11.1). */
+.pf1.sheet.actor li.item .pfesb-held {
+  margin-left: 0.4em;
+  padding: 0 0.3em;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: var(--font-size-11, 0.7rem);
+  font-weight: normal;
+  opacity: 0.75;
+  white-space: nowrap;
+}

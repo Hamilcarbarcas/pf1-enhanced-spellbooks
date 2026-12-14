@@ -3,6 +3,7 @@ import { registerCategory } from "./config.mjs";
 import { registerClassSection } from "./sheet/class-section.mjs";
 import { registerSourceSection } from "./sheet/source-section.mjs";
 import { registerSpellMetaSection } from "./sheet/spell-meta-section.mjs";
+import { registerHeld } from "./held.mjs";
 import { registerSpellsTab } from "./sheet/spells-tab.mjs";
 import { registerSettingsTab } from "./sheet/settings-tab.mjs";
 import { registerRefresh } from "./apps/shared.mjs";
@@ -20,6 +21,7 @@ Hooks.once("init", () => {
   registerClassSection();
   registerSourceSection();
   registerSpellMetaSection();
+  registerHeld();
   registerSpellsTab();
   registerSettingsTab();
   registerRefresh();
