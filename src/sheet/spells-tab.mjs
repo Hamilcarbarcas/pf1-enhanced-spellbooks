@@ -1,12 +1,13 @@
 /**
  * Actor sheet changes. On the Spells tab of a book that has a Spellbook: the open
  * button, unprepared spells hidden, preparation locked, and two additions to the
- * book's settings. On the inventory: an open button on each spellbook item.
- * DESIGN.md §5.7, §13.1, §13.9, §13.10.
+ * book's settings. On any casting book: substitution and flexible slot buttons and the
+ * rules button. On the inventory: an open button on each spellbook item.
+ * DESIGN.md §5.7, §13.1, §13.9, §13.10, §34.
  */
 
 import { ACCESS, CSS, LOG, SOURCE_SUBTYPE } from "../const.mjs";
-import { bookData, bookOverride, getConfig, setOverride } from "../books.mjs";
+import { bookData, bookOverride, getConfig, setOverride, takesRules } from "../books.mjs";
 import { eligibleSources, getPrimary, getSources, isAvailable, isSource, setPrimary } from "../sources.mjs";
 import { openFromItem, openKnown, openSpellbook } from "../apps/spellbook-window.mjs";
 import { openPrepare } from "../apps/prepare-window.mjs";
@@ -269,17 +270,16 @@ function addKnownCounts(app, tab) {
   }
 }
 
-function decorate(app, tab) {
+/** Spell rules on the Spells tab, with or without a Spellbook. §34 */
+function decorateRules(app, tab) {
   const actor = app.actor;
   const bookId = tab.dataset.tab;
+  if (!takesRules(actor, bookId)) return;
   const cfg = getConfig(actor, bookId);
-  if (!cfg.managed) return;
+  const mode = bookData(actor, bookId).spellPreparationMode || "prepared";
+  tab.classList.add(`${CSS}ruled`);
 
-  const shown = bookOverride(actor, bookId).showUnprepared === true;
-  tab.classList.add(`${CSS}managed`);
-  tab.classList.toggle(`${CSS}show-unprepared`, shown);
-
-  if (cfg.mode === "prepared" || cfg.mode === "hybrid") {
+  if (mode === "prepared" || mode === "hybrid") {
     const subs = activeSubs(actor, bookId);
     for (const row of tab.querySelectorAll("li.item[data-item-id]")) {
       const item = actor.items.get(row.dataset.itemId);
@@ -290,17 +290,29 @@ function decorate(app, tab) {
         addFlexButton(actor, bookId, row, item);
         continue;
       }
-      const unprepared = isUnprepared(item, cfg.mode);
+      const unprepared = isUnprepared(item, mode);
       // A spell that can be cast by substitution stays in view with its own button. §15
       const substitutable = isSubstitutable(item, subs);
-      row.classList.toggle(`${CSS}unprepared`, unprepared && !substitutable);
+      if (cfg.managed) row.classList.toggle(`${CSS}unprepared`, unprepared && !substitutable);
       row.classList.toggle(`${CSS}sub-only`, unprepared && substitutable);
       if (substitutable) addSubstitutionButton(actor, bookId, row, item);
     }
   }
 
-  if (cfg.access === ACCESS.learned) addPrimaryChoice(app, tab, bookId);
+  if (cfg.access === ACCESS.learned && cfg.managed) addPrimaryChoice(app, tab, bookId);
   addRulesButton(app, tab, bookId);
+}
+
+function decorate(app, tab) {
+  const actor = app.actor;
+  const bookId = tab.dataset.tab;
+  const cfg = getConfig(actor, bookId);
+  if (!cfg.managed) return;
+
+  const shown = bookOverride(actor, bookId).showUnprepared === true;
+  tab.classList.add(`${CSS}managed`);
+  tab.classList.toggle(`${CSS}show-unprepared`, shown);
+
   if (cfg.access === ACCESS.learned) addKnownButton(app, tab, bookId);
   addCheckbox(app, tab, bookId, { key: "showUnprepared", label: "PF1ESB.Tab.ShowUnprepared", checked: shown });
   if (cfg.access === ACCESS.all) {
@@ -361,6 +373,7 @@ export function registerSpellsTab() {
       const root = html?.[0] ?? html;
       if (!root?.querySelectorAll) return;
       for (const tab of root.querySelectorAll(".tab.spellbook-group[data-tab]")) {
+        decorateRules(app, tab);
         decorate(app, tab);
         addMetamagicButtons(app, tab);
         addKnownCounts(app, tab);

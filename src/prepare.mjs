@@ -5,7 +5,7 @@
  */
 
 import { HOOK_PREPARED, LOG, MODULE_ID, SLOT } from "./const.mjs";
-import { bookData, getConfig, getSlots, listTag, spellLevelFor } from "./books.mjs";
+import { bookData, getConfig, getSlots, listTag, spellLevelFor, takesRules } from "./books.mjs";
 
 const ENHANCED_LINKS = "pf1-enhanced-links";
 import { getGroups } from "./rules.mjs";
@@ -254,13 +254,14 @@ function markClear(update, spell) {
  *
  * @returns {(uuid: string, name?: string) => boolean}
  */
-function grantedCover(actor, bookId) {
+function grantedCover(actor, bookId, { anyPlain = false } = {}) {
   const subs = activeSubs(actor, bookId);
   const uuids = new Set();
   const names = new Set();
   for (const spell of actor?.itemTypes?.spell ?? []) {
     if (spell.system?.spellbook !== bookId || spell.system?.domain === true || spell.system?.atWill) continue;
-    if (copyOf(spell) || !isGranted(spell) || !isSubstitutable(spell, subs)) continue;
+    // Without a Spellbook, any spell already on the tab stands in for its copy. §34
+    if (copyOf(spell) || !(anyPlain || isGranted(spell)) || !isSubstitutable(spell, subs)) continue;
     if (spell._stats?.compendiumSource) uuids.add(spell._stats.compendiumSource);
     names.add(spell.name.toLowerCase());
   }
@@ -277,7 +278,7 @@ function grantedCover(actor, bookId) {
 async function substitutionChanges(actor, bookId, preparedUuids) {
   const wanted = new Set(await substitutionSpells(actor, bookId));
   const tag = listTag(actor, bookId);
-  const granted = grantedCover(actor, bookId);
+  const granted = grantedCover(actor, bookId, { anyPlain: !getConfig(actor, bookId).managed });
   const toDelete = [];
   const have = new Set();
   for (const spell of getCopies(actor, bookId)) {
@@ -367,8 +368,9 @@ function flexChanges(actor, bookId) {
  * preparations.
  */
 export async function syncSubstitutions(actor, bookId) {
-  const cfg = getConfig(actor, bookId);
-  if (!cfg.managed || cfg.mode !== "prepared") return;
+  // Rules work with or without a Spellbook. §34
+  if (!takesRules(actor, bookId)) return;
+  if ((bookData(actor, bookId).spellPreparationMode || "prepared") !== "prepared") return;
   const prepared = new Set(
     getCopies(actor, bookId)
       .filter((spell) => !copyOf(spell).sub)

@@ -92,6 +92,20 @@ export function usesSpellbooks(actor) {
   return typeof flag === "boolean" ? flag : actor?.type === "character";
 }
 
+/**
+ * Whether a book takes spell rules: substitution, flexible slots, rule slots. Any book
+ * that casts spells, with or without a Spellbook. §34
+ */
+export function takesRules(actor, bookId) {
+  const book = bookData(actor, bookId);
+  return !!book?.inUse && bookId !== "spelllike";
+}
+
+/** Ids of the books that take spell rules. §34 */
+export function getRuledBooks(actor) {
+  return bookIds(actor).filter((id) => takesRules(actor, id));
+}
+
 /** Effective settings for one book. §13.3 */
 export function getConfig(actor, bookId) {
   const book = bookData(actor, bookId);

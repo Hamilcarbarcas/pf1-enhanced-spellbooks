@@ -4,14 +4,14 @@
  */
 
 import { LOG, MODULE_ID } from "./const.mjs";
-import { getManagedBooks } from "./books.mjs";
+import { getRuledBooks } from "./books.mjs";
 import { isGranted, syncSubstitutions } from "./prepare.mjs";
 import { knownBonus } from "./rules.mjs";
 
 /** One pending pass per actor. */
 const pending = new Map();
 
-/** Settle every managed book of an actor, once things have stopped changing. */
+/** Settle every book of an actor that takes rules, once things have stopped changing. §34 */
 function queue(actor) {
   if (!actor?.isOwner || pending.has(actor.uuid)) return;
   pending.set(
@@ -19,7 +19,7 @@ function queue(actor) {
     setTimeout(async () => {
       pending.delete(actor.uuid);
       try {
-        for (const bookId of getManagedBooks(actor)) await syncSubstitutions(actor, bookId);
+        for (const bookId of getRuledBooks(actor)) await syncSubstitutions(actor, bookId);
       } catch (err) {
         console.error(LOG, "updating substitution entries failed", err);
       }
@@ -48,6 +48,11 @@ export function registerSubstitutionSync() {
       if (userId === game.user.id && item.type === "spell" && item.actor && isGranted(item)) queue(item.actor);
     });
   }
+  // A book with no Spellbook is never applied, so a drawn sheet catches it up. One
+  // client only, or two open sheets would both create the same entries. §34
+  Hooks.on("renderActorSheetPF", (app) => {
+    if (app.actor?.activeOwner?.isSelf) queue(app.actor);
+  });
 }
 
 /* -------------------------------------------- */
@@ -84,10 +89,10 @@ function addends(formula) {
 export async function syncRuleOffsets(actor) {
   if (!actor?.isOwner) return false;
   const books = actor._source?.system?.attributes?.spells?.spellbooks ?? {};
-  const managed = new Set(getManagedBooks(actor));
+  const ruled = new Set(getRuledBooks(actor));
   const update = {};
   for (const [bookId, book] of Object.entries(books)) {
-    const n = managed.has(bookId) ? knownBonus(actor, bookId) : 0;
+    const n = ruled.has(bookId) ? knownBonus(actor, bookId) : 0;
     for (let level = 1; level < 10; level++) {
       const stored = book?.spells?.[`spell${level}`]?.preparedOffsetFormula ?? "";
       const terms = addends(stored);

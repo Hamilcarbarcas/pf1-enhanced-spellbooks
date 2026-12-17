@@ -2,6 +2,7 @@
    .pfesb-source     settings section on a spellbook item's Details tab
    .pfesb-spells-tab Spells tab on a spellbook item's sheet
    .pfesb-managed    Spells tab of a book that has a Spellbook
+   .pfesb-ruled      Spells tab of any book that casts spells, for spell rules
    .pfesb-book       the Spellbook window
    .pfesb-prep       the Prepare Spells window
    .pfesb-rules      the rule editor
@@ -36,25 +37,25 @@
 }
 
 /* A spell with nothing prepared that can be cast by substitution: only that button. §15 */
-.pfesb-managed li.item.pfesb-sub-only .item-action.action.roll {
+.pfesb-ruled li.item.pfesb-sub-only .item-action.action.roll {
   display: none;
 }
 
 /* Nothing to use there; keeps action hover menus from opening over the row. §27 */
-.pfesb-managed li.item.pfesb-sub-only .item-detail.item-actions {
+.pfesb-ruled li.item.pfesb-sub-only .item-detail.item-actions {
   pointer-events: none;
 }
 
-.pfesb-managed li.item .pfesb-sub-cast {
+.pfesb-ruled li.item .pfesb-sub-cast {
   color: var(--color-warm-1, #ee9b3a);
 }
 
 /* A flexible slot's stand-in has nothing of its own to use, only a spell to choose. §17 */
-.pfesb-managed li.item.pfesb-flex .item-action.action.roll {
+.pfesb-ruled li.item.pfesb-flex .item-action.action.roll {
   display: none;
 }
 
-.pfesb-managed li.item .pfesb-flex-cast {
+.pfesb-ruled li.item .pfesb-flex-cast {
   color: var(--color-warm-1, #ee9b3a);
 }
 
@@ -804,12 +805,12 @@
 }
 
 /* This module's rows in a book's settings: the button fills its half of the row. */
-.pfesb-managed .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields {
+.pfesb-ruled .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields {
   display: flex;
   flex: 1;
 }
 
-.pfesb-managed .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields button {
+.pfesb-ruled .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields button {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;

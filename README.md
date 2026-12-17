@@ -64,6 +64,11 @@ The setting applies to player characters with that class. NPCs keep the system's
 spellcasting unless **Use Enhanced Spellbooks** is ticked under **Spellbook Usage** on the actor's
 **Settings** tab. Unticking it on a player character turns the module off for them the same way.
 
+Unticked, the character keeps the system's own preparation, with no Spellbook, favored spells, or
+Prepare Spells window. Spell rules still work: [substitution](#substitution),
+[flexible slots](#flexible-slots), and the extra spells per level rules give a class like the
+arcanist. So does [metamagic](#metamagic) at casting.
+
 A class that still has spellcasting of its own shows **Spellbook** in its **Spellcasting** block
 instead, for books no feature grants.
 
@@ -286,6 +291,10 @@ A covered spell that isn't prepared still appears on the Spells tab, with only t
 button. For that it has to be in the character's spellbook or favored spells, be named in the
 rule, or be granted by a feature. Domain and school spells on the character appear when a rule
 covers them.
+
+Without **Use Enhanced Spellbooks**, as on most NPCs, every covered spell already on the Spells
+tab gets the lightning button, prepared or not. Add the spells the rule should reach to the tab
+by hand, or name them in the rule.
 
 To show every cure spell at each level a cleric can cast, put them all in the Spontaneous Casting
 feature's **Spell Supplements** (PF1 Enhanced Links) with **Level gating** off and **Require
