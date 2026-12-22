@@ -64,17 +64,18 @@ export async function holdCast(actor, data, { kind, expires = null, rest = false
   system.domain = false;
   // Its one use is the cast: no slot, no Combat-tab or quick-bar default carried over.
   system.preparation = { ...(system.preparation ?? {}), value: 0, max: 0 };
-  system.scriptCalls = (system.scriptCalls ?? []).filter((call) => !String(call.name ?? "").startsWith(SCRIPT_PREFIX));
-  system.scriptCalls.push({
-    _id: foundry.utils.randomID(16),
+  system.scriptCalls = Object.fromEntries(
+    Object.entries(system.scriptCalls ?? {}).filter(([, call]) => !String(call.name ?? "").startsWith(SCRIPT_PREFIX))
+  );
+  system.scriptCalls[foundry.utils.randomID()] = {
     name: t("PF1ESB.Held.ScriptName"),
     img: "icons/svg/clockwork.svg",
     type: "script",
     category: "postUse",
     value: `await game.modules.get("${MODULE_ID}")?.api?.spendHeld?.(item);`,
-  });
+  };
   if (activation) {
-    for (const action of system.actions ?? []) {
+    for (const action of Object.values(system.actions ?? {})) {
       if (!action.activation) continue;
       action.activation.type = activation;
       action.activation.cost = 1;
@@ -144,9 +145,9 @@ export async function triggerContingent(buff) {
   if (!held) return void ui.notifications.warn(t("PF1ESB.Held.NoContingent", { caster: caster.name }));
   if (!held.isOwner) return void ui.notifications.warn(t("PF1ESB.Held.AskGM", { caster: caster.name }));
   const token = bearer.getActiveTokens?.()[0] ?? null;
-  if (token) token.setTarget(true, { releaseOthers: true, groupSelection: false });
+  if (token) token.setTarget(true, { releaseOthers: true });
   const result = await held.use({ skipDialog: true });
-  if (result && !result.err && buff.isOwner) await buff.delete();
+  if (result && !result.error && buff.isOwner) await buff.delete();
 }
 
 /* -------------------------------------------- */
@@ -222,11 +223,10 @@ export function heldText(item) {
   return parts.join(", ");
 }
 
-function markRows(app, html) {
+function markRows(app, element) {
   const actor = app.actor;
   if (!getHeld(actor).length) return;
-  const root = html?.[0] ?? html;
-  for (const row of root?.querySelectorAll?.("li.item[data-item-id]") ?? []) {
+  for (const row of element.querySelectorAll("li.item[data-item-id]")) {
     const item = actor.items.get(row.dataset.itemId);
     const text = heldText(item);
     if (!text || row.querySelector(`.${CSS}held`)) continue;
@@ -234,16 +234,16 @@ function markRows(app, html) {
     tag.className = `${CSS}held`;
     tag.textContent = text;
     tag.dataset.tooltip = t("PF1ESB.Held.Tooltip");
-    (row.querySelector(".item-name h4, .item-name") ?? row).append(tag);
+    (row.querySelector(".item-name") ?? row).append(tag);
   }
 }
 
 export function registerHeld() {
-  Hooks.on("pf1CreateActionUse", (actionUse) => runCastScripts(actionUse));
+  Hooks.on("pf1.action.init", (actionUse) => runCastScripts(actionUse));
   Hooks.on("updateWorldTime", (worldTime) => {
     if (isSweeper() && holders.size) sweep(worldTime);
   });
-  Hooks.on("pf1ActorRest", async (actor) => {
+  Hooks.on("pf1.rest", async (actor) => {
     if (!actor?.isOwner) return;
     const gone = getHeld(actor).filter((spell) => heldOf(spell).rest);
     if (gone.length) await actor.deleteEmbeddedDocuments("Item", gone.map((spell) => spell.id));
@@ -251,9 +251,9 @@ export function registerHeld() {
   Hooks.on("createItem", (item) => {
     if (heldOf(item)) track(item.actor);
   });
-  Hooks.on("renderActorSheetPF", (app, html) => {
+  Hooks.on("renderActorSheetPF", (app, element) => {
     try {
-      markRows(app, html);
+      markRows(app, element);
     } catch (err) {
       console.error(LOG, "marking held casts failed", err);
     }

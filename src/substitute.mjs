@@ -4,7 +4,7 @@
  */
 
 import { LOG, MODULE_ID } from "./const.mjs";
-import { bookData, getSlots, listTag } from "./books.mjs";
+import { bookData, getSlots, listTag, modeOf, spellBook } from "./books.mjs";
 import { getBookList, getEntries, resolveEntries } from "./sources.mjs";
 import { SUB_KIND, getGroups, getSubs, groupOfGranted, subMatches, traitsOf } from "./rules.mjs";
 
@@ -16,7 +16,7 @@ const copyOf = (item) => item?.flags?.[MODULE_ID]?.copy ?? null;
 
 /** The substitution rules a book casts by. Only a book that fills slots has any. */
 export function activeSubs(actor, bookId) {
-  if ((bookData(actor, bookId)?.spellPreparationMode || "prepared") !== "prepared") return [];
+  if (modeOf(bookData(actor, bookId)) !== "prepared") return [];
   return getSubs(actor, bookId);
 }
 
@@ -28,12 +28,21 @@ const pendingNotes = new Map();
  * gathers those just before this hook and renders them after. §15.2
  */
 export function registerSubstitutionNotes() {
-  Hooks.on("pf1PreActionUse", (actionUse) => {
+  Hooks.on("pf1.action.prepared", (actionUse) => {
     const text = pendingNotes.get(actionUse?.item?.uuid);
     if (!text) return;
     const data = actionUse.shared?.templateData;
     if (data) (data.footnotes ??= []).push({ text });
   });
+}
+
+/**
+ * Cast a spell whose slot is paid for by something else, prepared or not.
+ * @returns {Promise<boolean>} Whether it was cast.
+ */
+async function castFree(item) {
+  const result = await item.use({ cost: 0, ignore: { prepared: true } });
+  return !!result && !result.error;
 }
 
 /** A spell item as the rules see it. */
@@ -99,7 +108,7 @@ export function sacrificeOptions(actor, bookId, target, subs = activeSubs(actor,
   const floor = Math.max(1, target.system.level ?? 0);
   return actor.itemTypes.spell
     .filter((item) => {
-      if (item.id === target.id || item.system.spellbook !== bookId || item.system.atWill) return false;
+      if (item.id === target.id || spellBook(item) !== bookId || item.system.atWill) return false;
       // A flexible slot is not a prepared spell.
       if (flexKey(item)) return false;
       if ((item.system.level ?? 0) < floor) return false;
@@ -155,8 +164,7 @@ export async function castBySubstitution(actor, bookId, target) {
   pendingNotes.set(target.uuid, t("PF1ESB.Sub.Footnote", { given: esc(sacrificed.name) }));
   try {
     // Free of its own slot: the spell given up pays for it.
-    const result = await target.use({ cost: 0 });
-    if (!result || result.err || result.reject) return;
+    if (!(await castFree(target))) return;
 
     const left = sacrificed.system.preparation?.value ?? 0;
     await sacrificed.update({ "system.preparation.value": Math.max(0, left - 1) });
@@ -177,7 +185,7 @@ export function flexOptions(actor, bookId, holder) {
   const level = holder.system.level ?? 0;
   return actor.itemTypes.spell
     .filter((item) => {
-      if (item.system.spellbook !== bookId || item.system.domain !== true || copyOf(item)) return false;
+      if (spellBook(item) !== bookId || item.system.domain !== true || copyOf(item)) return false;
       if ((item.system.level ?? 0) > level) return false;
       return groupOfGranted(actor, item, groups) === key;
     })
@@ -205,8 +213,7 @@ export async function castFlexible(actor, bookId, holder) {
   pendingNotes.set(spell.uuid, t("PF1ESB.Flex.Footnote", { slot: esc(holder.name) }));
   try {
     // Free of its own slot: the flexible slot pays for it.
-    const result = await spell.use({ cost: 0 });
-    if (!result || result.err || result.reject) return;
+    if (!(await castFree(spell))) return;
 
     const left = holder.system.preparation?.value ?? 0;
     await holder.update({ "system.preparation.value": Math.max(0, left - 1) });

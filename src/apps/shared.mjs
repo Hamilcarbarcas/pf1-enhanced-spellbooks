@@ -34,8 +34,7 @@ export function browseSpells(tag, level) {
   const filters = {};
   if (tag && tag !== "_hd") filters.class = tag;
   if (level !== undefined && level !== null) filters.level = String(level);
-  browser._queueFilters(filters);
-  browser._render(true, { focus: true });
+  browser.render({ force: true, focus: true, filters });
 }
 
 const SUMMARY_TEMPLATE = "systems/pf1/templates/actors/parts/actor-item-summary.hbs";
@@ -52,11 +51,12 @@ export async function openSummary(row, { secrets = false } = {}) {
     const doc = await fromUuid(row.dataset.uuid);
     if (!doc) return void ui.notifications.warn("PF1ESB.Source.Missing", { localize: true });
     const rollData = doc.getRollData();
-    const chatData = await doc.getChatData({ chatcard: false, rollData });
+    const chatData = await doc.system.getChatData({ chatcard: false, extended: true, rollData });
+    chatData.properties = chatData.properties?.filter((property) => property.value);
     const content = await foundry.applications.handlebars.renderTemplate(SUMMARY_TEMPLATE, chatData);
     const summary = document.createElement("div");
     summary.className = SUMMARY;
-    summary.innerHTML = await pf1.utils.enrichHTMLUnrolled(content, { rollData, secrets });
+    summary.innerHTML = await CONFIG.ux.TextEditor.enrichHTML(content, { rollData, secrets, evaluate: false, relativeTo: doc });
     // The window may have been redrawn while the spell loaded.
     if (!row.isConnected || row.querySelector(`.${SUMMARY}`)) return;
     row.append(summary);

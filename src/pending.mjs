@@ -32,7 +32,7 @@ export async function setPending(actor, bookId, plan) {
 /** Drop the preparation waiting for a book, if any. */
 export async function clearPending(actor, bookId) {
   if (!bookOverride(actor, bookId).pending) return;
-  return actor.update({ [`flags.${MODULE_ID}.books.${bookId}.-=pending`]: null });
+  return actor.update({ [`flags.${MODULE_ID}.books.${bookId}.pending`]: _del });
 }
 
 /**
@@ -42,7 +42,7 @@ export async function clearPending(actor, bookId) {
 export async function afterApply(actor, bookId, plan) {
   await savePrevious(actor, bookId, plan);
   // The rest's offer to prepare this book is used up. §25
-  if (bookOverride(actor, bookId).ticket) await actor.update({ [`flags.${MODULE_ID}.books.${bookId}.-=ticket`]: null });
+  if (bookOverride(actor, bookId).ticket) await actor.update({ [`flags.${MODULE_ID}.books.${bookId}.ticket`]: _del });
   if (bookOverride(actor, bookId).autoFavor !== true) return;
   const list = getBookList(actor, bookId);
   if (list.kind !== "favored") return;

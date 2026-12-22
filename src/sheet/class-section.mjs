@@ -4,29 +4,24 @@
  * setting on their feature instead. §26
  */
 
-import { CSS, LOG } from "../const.mjs";
+import { CSS, MODULE_ID } from "../const.mjs";
+import { registerSheetSection } from "../common/sheet/inject.mjs";
 import { bookSettingsElements } from "./book-settings.mjs";
 
-const M = `${CSS}class-access`;
-
-function inject(app, html) {
-  const item = app.item;
-  if (item?.type !== "class") return;
-
-  const root = html?.[0] ?? html;
-  // Present only while the class has a casting type.
-  const anchor = root?.querySelector?.(".spellcasting-cantrips");
-  if (!anchor || root.querySelector(`.${M}`)) return;
-
-  anchor.after(...bookSettingsElements(item, { editable: app.isEditable, tag: item.system?.tag }));
-}
-
 export function registerClassSection() {
-  Hooks.on("renderItemSheetPF", (app, html) => {
-    try {
-      inject(app, html);
-    } catch (err) {
-      console.error(LOG, "class Spellbook setting failed", err);
-    }
+  registerSheetSection({
+    id: `${MODULE_ID}.class-book`,
+    host: "item",
+    part: "details",
+    // Present only while the class has a casting type.
+    anchor: ".spellcasting-cantrips",
+    required: true,
+    when: (app) => app.item.type === "class",
+    render: (app) => {
+      const section = document.createElement("div");
+      section.className = `${CSS}class-book`;
+      section.append(...bookSettingsElements(app.item, { editable: app.isEditable, tag: app.item.system.tag }));
+      return section;
+    },
   });
 }

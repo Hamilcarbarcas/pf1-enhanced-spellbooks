@@ -1,5 +1,6 @@
 /**
- * Per-book settings and the numbers read from the system's spellbook data.
+ * Per-book settings and the numbers read from the system's spellbook data. A book is a
+ * PF1 spellcasting profile: a `spellcasting` item, named everywhere by its identifier.
  * DESIGN.md §5.2, §13.3. The only file that knows where PF1 keeps a book (§4.6).
  */
 
@@ -7,14 +8,46 @@ import { ACCESS, MODULE_ID } from "./const.mjs";
 
 const ENHANCED_LINKS = "pf1-enhanced-links";
 
+/** The spell-like abilities book: one migrated from PF1 v11, and one made since. */
+const SPELLLIKE_IDS = ["spelllike", "sl"];
+
 /** The system's data for one book, or null. */
 export function bookData(actor, bookId) {
-  return actor?.system?.attributes?.spells?.spellbooks?.[bookId] ?? null;
+  return (bookId && actor?.system?.spells?.[bookId]) || null;
+}
+
+/** The spellcasting item that is a book, or null. */
+export function bookItem(actor, bookId) {
+  return bookData(actor, bookId)?.parent ?? null;
 }
 
 /** Ids of every book the system has on an actor. */
 export function bookIds(actor) {
-  return Object.keys(actor?.system?.attributes?.spells?.spellbooks ?? {});
+  return Object.keys(actor?.system?.spells ?? {});
+}
+
+/** Whether a book holds an actor's spell-like abilities. */
+export const isSpelllike = (bookId) => SPELLLIKE_IDS.includes(bookId);
+
+/** The id of the book a spell is in. Takes a document or its data. */
+export const spellBook = (spell) => spell?.system?.profile ?? "";
+
+/** How a book casts: "prepared", "spontaneous", or "hybrid" (an arcanist's), or null. */
+export function modeOf(book) {
+  if (!book) return null;
+  if (!book.isPrepared) return "spontaneous";
+  return book.isSpontaneous ? "hybrid" : "prepared";
+}
+
+/** Casts left at a level of a book that casts from a pool. */
+export function castsLeft(actor, bookId, level) {
+  return bookData(actor, bookId)?.levels?.[level]?.value ?? 0;
+}
+
+/** Take one cast from a level's pool. */
+export async function spendSlot(actor, bookId, level) {
+  const left = castsLeft(actor, bookId, level);
+  return bookItem(actor, bookId)?.update({ [`system.levels.${level}.value`]: Math.max(0, left - 1) });
 }
 
 /** The class item a book belongs to, or null. */
@@ -26,14 +59,12 @@ export function bookClass(actor, bookId) {
 
 /** A book's display name. */
 export function bookName(actor, bookId) {
-  const book = bookData(actor, bookId);
-  return book?.label || book?.name || bookClass(actor, bookId)?.name || bookId;
+  return bookItem(actor, bookId)?.name || bookClass(actor, bookId)?.name || bookId;
 }
 
 /** The feature whose enhanced-links Grant made a book, or null. §26 */
 export function bookGranter(actor, bookId) {
-  const records = actor?.flags?.[ENHANCED_LINKS]?.spellcastingBooks ?? {};
-  const itemId = Object.keys(records).find((id) => records[id]?.book === bookId);
+  const itemId = bookItem(actor, bookId)?.flags?.[ENHANCED_LINKS]?.grantedBy;
   return (itemId && actor.items?.get(itemId)) || null;
 }
 
@@ -97,8 +128,7 @@ export function usesSpellbooks(actor) {
  * that casts spells, with or without a Spellbook. §34
  */
 export function takesRules(actor, bookId) {
-  const book = bookData(actor, bookId);
-  return !!book?.inUse && bookId !== "spelllike";
+  return !!bookData(actor, bookId) && !isSpelllike(bookId);
 }
 
 /** Ids of the books that take spell rules. §34 */
@@ -109,7 +139,7 @@ export function getRuledBooks(actor) {
 /** Effective settings for one book. §13.3 */
 export function getConfig(actor, bookId) {
   const book = bookData(actor, bookId);
-  if (!book || bookId === "spelllike" || !book.inUse) {
+  if (!book || isSpelllike(bookId)) {
     return { managed: false, access: null, mode: null, primary: null };
   }
 
@@ -118,7 +148,7 @@ export function getConfig(actor, bookId) {
   return {
     managed: usesSpellbooks(actor) && !!access,
     access,
-    mode: book.spellPreparationMode || "prepared",
+    mode: modeOf(book),
     primary: over.primary ?? null,
   };
 }
@@ -135,7 +165,7 @@ export async function setOverride(actor, bookId, key, value) {
 
 /** The class tag a book reads spell levels from. §13.3 */
 export function listTag(actor, bookId) {
-  return actor?.flags?.[ENHANCED_LINKS]?.bookLists?.[bookId] || bookData(actor, bookId)?.class || "";
+  return bookItem(actor, bookId)?.flags?.[ENHANCED_LINKS]?.listTag || bookData(actor, bookId)?.class || "";
 }
 
 /** Spellbook classes with no spell list of their own, and the list each uses. §32 */
@@ -147,10 +177,7 @@ const SHARED_LISTS = { arcanist: "wizard", investigator: "alchemist" };
  */
 export function classListTag(actor, tag, bookId = null) {
   if (!tag) return "";
-  const own = [bookId, ...bookIds(actor)].find((id) => {
-    const book = id ? bookData(actor, id) : null;
-    return book?.inUse && book.class === tag;
-  });
+  const own = [bookId, ...bookIds(actor)].find((id) => bookData(actor, id)?.class === tag);
   const list = own ? listTag(actor, own) : tag;
   return list === tag ? SHARED_LISTS[tag] ?? tag : list;
 }
@@ -178,16 +205,17 @@ export function spellLevelFor(spell, tag) {
 /** Slots per spell level, from the system's derived numbers. §13.1 */
 export function getSlots(actor, bookId) {
   const book = bookData(actor, bookId);
-  // A hybrid book's daily choice is a number of spells, not its casts. §3.1
-  const hybrid = book?.spellPreparationMode === "hybrid";
+  // A daily choice is a number of spells, not casts, on a hybrid book too. §3.1
+  const prepares = book?.isPrepared === true;
   const out = [];
   for (let level = 0; level <= 9; level++) {
-    const data = book?.spells?.[`spell${level}`];
-    const regular = hybrid ? data?.preparation?.max : data?.slots?.max;
+    const data = book?.levels?.[level];
+    const regular = prepares ? data?.preparation?.max : data?.max;
     out.push({
       level,
-      // NaN marks a level the book can't cast. Cantrips cast without limit: Infinity.
-      castable: typeof data?.max === "number" && !Number.isNaN(data.max),
+      // Below the class's first level there is no number at all, and NaN marks a level the
+      // book can't cast. Cantrips cast without limit: Infinity.
+      castable: data?.invalid === false && typeof data.max === "number" && !Number.isNaN(data.max),
       regular: Math.max(0, Number(regular) || 0),
       special: level > 0 ? Math.max(0, Number(data?.domain?.max) || 0) : 0,
     });
@@ -197,13 +225,12 @@ export function getSlots(actor, bookId) {
 
 /** Whether a book's special slots are school slots, by the system's own rule; else domain. */
 export function isSchoolBook(actor, bookId) {
-  const book = bookData(actor, bookId);
-  return book?.isSchool ?? book?.kind !== "divine";
+  return bookData(actor, bookId)?.isSchool ?? true;
 }
 
 /** How many times one spell may be prepared. A hybrid book prepares each spell once. */
 export function spellCap(actor, bookId) {
-  return bookData(actor, bookId)?.spellPreparationMode === "hybrid" ? 1 : Infinity;
+  return modeOf(bookData(actor, bookId)) === "hybrid" ? 1 : Infinity;
 }
 
 /** Id of the profile that always holds the last loadout applied. §13.11 */
@@ -237,5 +264,5 @@ export async function savePrevious(actor, bookId, plan) {
 
 export async function deleteProfile(actor, bookId, id) {
   if (id === PREVIOUS_PROFILE) return;
-  return actor.update({ [`flags.${MODULE_ID}.books.${bookId}.profiles.-=${id}`]: null });
+  return actor.update({ [`flags.${MODULE_ID}.books.${bookId}.profiles.${id}`]: _del });
 }

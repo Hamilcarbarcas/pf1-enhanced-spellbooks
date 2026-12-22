@@ -5,7 +5,7 @@
  */
 
 import { MODULE_ID } from "./const.mjs";
-import { bookData, getSlots } from "./books.mjs";
+import { bookData, getSlots, modeOf } from "./books.mjs";
 
 const ENHANCED_LINKS = "pf1-enhanced-links";
 /** The enhanced-links flag naming the item that granted a spell. */
@@ -75,7 +75,7 @@ export async function saveRule(list, rule) {
 }
 
 export async function deleteRule(list, id) {
-  return list.doc.update({ [`${list.path}.-=${id}`]: null });
+  return list.doc.update({ [`${list.path}.${id}`]: _del });
 }
 
 /**
@@ -153,9 +153,18 @@ export function matches(rule, spell) {
   return traitsFit(rule, spell) || inSpellList(rule.spells ?? [], spell);
 }
 
-/** What a spell costs in an ordinary slot: the highest cost among the rules it fits. */
-export function costOf(rules, spell) {
-  let cost = 1;
+/** What the system charges for a spell in an ordinary slot: more for one of the book's opposition schools. */
+export function systemCost(book, spell) {
+  if (!book?.restrictions?.size) return 1;
+  const opposed = lower([...book.restrictions]);
+  const { school, subschools, descriptors } = traitsOf(spell);
+  const hit = [school, ...subschools, ...descriptors].some((trait) => opposed.includes(trait));
+  return hit ? pf1.config.restrictedSpellSlotMultiplier : 1;
+}
+
+/** What a spell costs in an ordinary slot: the highest cost among the rules it fits and the system's own. */
+export function costOf(rules, spell, book = null) {
+  let cost = systemCost(book, spell);
   for (const rule of rules) if (rule.cost > cost && matches(rule, spell)) cost = rule.cost;
   return cost;
 }
@@ -179,7 +188,7 @@ export const DEFAULT_GROUP = "default";
  * @returns {{key: string, name: string, rule: object|null, granted: boolean, marked: boolean, capacity: number}[]}
  */
 export function getGroups(actor, bookId, rules = getRules(actor, bookId)) {
-  const hybrid = bookData(actor, bookId)?.spellPreparationMode === "hybrid";
+  const hybrid = modeOf(bookData(actor, bookId)) === "hybrid";
   const groups = [];
   let claimed = 0;
   for (const rule of rules) {
@@ -243,15 +252,15 @@ export function groupOfGranted(actor, spell, groups) {
 /**
  * On a hybrid book, how many spells per level the rules add that the system's own
  * count does not hold: rule slots beyond the book's Domain/School pool, and extra
- * spells. `syncRuleOffsets` writes it into each level's prepared offset, and the
- * Prepare window takes it back out of the ordinary count it shows. §14.7
+ * spells. slot-math.mjs adds it to each level, and the Prepare window takes it back out
+ * of the ordinary count it shows. §14.7
  */
 export function knownBonus(actor, bookId, rules = getRules(actor, bookId)) {
   const book = bookData(actor, bookId);
-  if (book?.spellPreparationMode !== "hybrid") return 0;
+  if (modeOf(book) !== "hybrid") return 0;
   // Slots the book's own Domain/School pool covers are counted by the system already.
   const slots = rules.reduce((sum, rule) => sum + rule.slots, 0);
-  const pool = Math.max(0, Math.floor(Number(book.domainSlotValue) || 0));
+  const pool = Math.max(0, Math.floor(Number(book.slots?.domain?.value) || 0));
   return Math.max(0, slots - pool) + rules.reduce((sum, rule) => sum + rule.known, 0);
 }
 
@@ -321,7 +330,7 @@ export async function saveSub(list, sub) {
 }
 
 export async function deleteSub(list, id) {
-  return list.doc.update({ [`${list.path}.-=${id}`]: null });
+  return list.doc.update({ [`${list.path}.${id}`]: _del });
 }
 
 /** Every substitution rule that applies to a book, found the way `getRules` finds slot rules. */

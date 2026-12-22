@@ -5,7 +5,7 @@
  */
 
 import { ACCESS, LOG, MODULE_ID } from "./const.mjs";
-import { bookData, bookOverride, getConfig, getManagedBooks, listTag } from "./books.mjs";
+import { bookData, bookOverride, getConfig, getManagedBooks, listTag, spellBook } from "./books.mjs";
 import {
   claimSection,
   eligibleSources,
@@ -24,8 +24,9 @@ import {
 
 const { DialogV2 } = foundry.applications.api;
 
-/** Spellcraft, and the check to prepare from a borrowed spellbook: 15 + spell level. */
-const SKILL = "spl";
+/** Spellcraft, its use for this, and the check to prepare from a borrowed spellbook: 15 + spell level. */
+const SKILL = "spellcraft";
+const SKILL_USE = "prepareBorrowed";
 const DC_BASE = 15;
 const SOURCE_FLAG = "source";
 
@@ -165,7 +166,7 @@ export function knownIndex(actor, bookId) {
   for (const { section } of ownSources(actor, bookId)) getEntries(section.list).forEach(add);
   // What a feature has put on the actor in this book is known for as long as it is there. §24
   for (const spell of actor?.itemTypes?.spell ?? []) {
-    if (spell.system?.spellbook !== bookId || !spell.flags?.["pf1-enhanced-links"]?.grantParent) continue;
+    if (spellBook(spell) !== bookId || !spell.flags?.["pf1-enhanced-links"]?.grantParent) continue;
     add({ uuid: spell._stats?.compendiumSource ?? spell.uuid, name: spell.name });
   }
   return { has: (entry) => uuids.has(entry.uuid) || names.has(nameKey(entry.name)), size: uuids.size };
@@ -274,7 +275,7 @@ export function getChecks(item, actor) {
 export async function setCheck(item, actor, entryId, value) {
   const path = `flags.${MODULE_ID}.${SOURCE_FLAG}.checks.${actor.id}`;
   if (value === CHECK.pass || value === CHECK.fail) return item.update({ [`${path}.${entryId}`]: value });
-  return item.update({ [`${path}.-=${entryId}`]: null });
+  return item.update({ [`${path}.${entryId}`]: _del });
 }
 
 /**
@@ -288,7 +289,7 @@ export async function resetChecks(actor, item = null) {
     (source) => isSource(source) && source.flags?.[MODULE_ID]?.[SOURCE_FLAG]?.checks?.[actor.id]
   );
   for (const source of targets) {
-    await source.update({ [`flags.${MODULE_ID}.${SOURCE_FLAG}.checks.-=${actor.id}`]: null });
+    await source.update({ [`flags.${MODULE_ID}.${SOURCE_FLAG}.checks.${actor.id}`]: _del });
   }
   return targets.length;
 }
@@ -372,30 +373,23 @@ export async function getPool(actor, bookId) {
  * its card. Null when the roll was called off. §21.6, §22
  */
 async function rollCheck(actor, entry) {
-  // The system writes the flavor after reading its options, so naming the spell in the
-  // dialog and on the card has to happen in its hook. Once, for this roll only.
-  const hook = Hooks.on("pf1PreActorRollSkill", (roller, options, skillId) => {
+  // The card is for the actor's owners, GMs among them: a preparation can be many checks,
+  // and the table doesn't need them. The "gm" mode keeps a list of readers given to it. §21.6
+  const whisper = game.users.filter((user) => actor.testUserPermission(user, "OWNER")).map((user) => user.id);
+  // The system writes the flavor and the message data after reading its options, so both
+  // are set in its hook. Once, for this roll only.
+  const hook = Hooks.on("pf1.roll.skill.configure", (roller, skillId, options) => {
     if (roller !== actor || skillId !== SKILL) return;
-    Hooks.off("pf1PreActorRollSkill", hook);
+    Hooks.off("pf1.roll.skill.configure", hook);
     options.flavor = t("PF1ESB.Borrow.Flavor", { check: options.flavor, spell: entry.name, book: entry.viaName });
-  });
-  // The card is for the actor's owners, GMs among them, whatever roll mode was picked:
-  // a preparation can be many checks, and the table doesn't need them. §21.6
-  const whisper = Hooks.on("preCreateChatMessage", (message) => {
-    if (message.speaker?.actor !== actor.id || message.system?.subject?.skill !== SKILL) return;
-    Hooks.off("preCreateChatMessage", whisper);
-    message.updateSource({
-      whisper: game.users.filter((user) => actor.testUserPermission(user, "OWNER")).map((user) => user.id),
-      blind: false,
-    });
+    options.messageData.whisper = whisper;
   });
   try {
-    const result = await actor.rollSkill(SKILL, { dc: entry.dc, rollMode: "gmroll" });
-    const total = Number(result?.rolls?.[0]?.total);
+    const result = await actor.rollSkill(SKILL, { dc: entry.dc, action: SKILL_USE, messageMode: "gm" });
+    const total = Number(result?.roll?.total);
     return Number.isFinite(total) ? { total, ok: total >= entry.dc } : null;
   } finally {
-    Hooks.off("pf1PreActorRollSkill", hook);
-    Hooks.off("preCreateChatMessage", whisper);
+    Hooks.off("pf1.roll.skill.configure", hook);
   }
 }
 

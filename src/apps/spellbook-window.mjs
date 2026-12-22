@@ -221,13 +221,13 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const castable = getSlots(actor, bookId).filter((slot) => slot.castable).map((slot) => slot.level);
     // A list on the actor runs to the highest level its class ever casts.
     const book = bookData(actor, bookId);
-    const classTop = { high: 9, med: 6, low: 4 }[book?.casterType] ?? 9;
+    const classTop = { high: 9, med: 6, low: 4 }[book?.scale] ?? 9;
     const top = Math.max(section ? section.maxLevel : classTop, ...groups.keys());
     const levels = [];
     for (let level = 0; level <= top; level++) {
       const found = groups.get(level) ?? [];
       // A class with no cantrips has no level for them.
-      if (!found.length && level === 0 && book?.hasCantrips === false) continue;
+      if (!found.length && level === 0 && book?.cantrips.enabled === false) continue;
       // A level the caster can't cast yet is greyed, and its spells flagged. §13.12
       const uncastable = !castable.includes(level);
       levels.push({
@@ -422,7 +422,7 @@ class SpellbookWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static async #view(event, target) {
     const doc = await fromUuid(target.closest("[data-uuid]")?.dataset.uuid).catch(() => null);
-    if (doc) doc.sheet.render(true);
+    if (doc) doc.sheet.render({ force: true });
     else ui.notifications.warn("PF1ESB.Source.Missing", { localize: true });
   }
 

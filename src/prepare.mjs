@@ -5,10 +5,10 @@
  */
 
 import { HOOK_PREPARED, LOG, MODULE_ID, SLOT } from "./const.mjs";
-import { bookData, getConfig, getSlots, listTag, spellLevelFor, takesRules } from "./books.mjs";
+import { bookData, getConfig, getSlots, listTag, modeOf, spellBook, spellLevelFor, takesRules } from "./books.mjs";
 
 const ENHANCED_LINKS = "pf1-enhanced-links";
-import { getGroups } from "./rules.mjs";
+import { getGroups, systemCost } from "./rules.mjs";
 import { activeSubs, isSubstitutable, substitutionSpells } from "./substitute.mjs";
 import { applyMetamagic, getMetamagics } from "./metamagic.mjs";
 
@@ -36,7 +36,13 @@ export function planKey(uuid, slot, meta, rule = null) {
   return keyOf(uuid, asSlot(slot), asMeta(meta), asRule(asSlot(slot), rule));
 }
 
-const isHybrid = (actor, bookId) => bookData(actor, bookId)?.spellPreparationMode === "hybrid";
+const isHybrid = (actor, bookId) => modeOf(bookData(actor, bookId)) === "hybrid";
+
+/**
+ * What to store as a spell's slot cost: nothing where the system arrives at the cost
+ * itself, since a stored cost turns off its own rule for opposition schools.
+ */
+const storedCost = (actor, bookId, spell, cost) => (cost === systemCost(bookData(actor, bookId), spell) ? null : cost);
 
 /** How many times a spell item is prepared, by the book's own notion of prepared. */
 function preparedCount(spell, hybrid) {
@@ -62,7 +68,7 @@ function defaultMarks(spell) {
 /** The prepared copies in a book. */
 export function getCopies(actor, bookId) {
   return (actor?.itemTypes?.spell ?? []).filter(
-    (spell) => spell.system?.spellbook === bookId && copyOf(spell)?.uuid
+    (spell) => spellBook(spell) === bookId && copyOf(spell)?.uuid
   );
 }
 
@@ -87,7 +93,7 @@ function actorSpell(spell, hybrid) {
 export function getSpecialCandidates(actor, bookId) {
   const hybrid = isHybrid(actor, bookId);
   return (actor?.itemTypes?.spell ?? [])
-    .filter((spell) => spell.system?.spellbook === bookId && spell.system?.domain === true && !copyOf(spell))
+    .filter((spell) => spellBook(spell) === bookId && spell.system?.domain === true && !copyOf(spell))
     .map((spell) => actorSpell(spell, hybrid));
 }
 
@@ -106,7 +112,7 @@ export function getGrantedSpells(actor, bookId) {
   return (actor?.itemTypes?.spell ?? [])
     .filter(
       (spell) =>
-        spell.system?.spellbook === bookId &&
+        spellBook(spell) === bookId &&
         spell.system?.domain !== true &&
         !spell.system?.atWill &&
         !copyOf(spell) &&
@@ -259,7 +265,7 @@ function grantedCover(actor, bookId, { anyPlain = false } = {}) {
   const uuids = new Set();
   const names = new Set();
   for (const spell of actor?.itemTypes?.spell ?? []) {
-    if (spell.system?.spellbook !== bookId || spell.system?.domain === true || spell.system?.atWill) continue;
+    if (spellBook(spell) !== bookId || spell.system?.domain === true || spell.system?.atWill) continue;
     // Without a Spellbook, any spell already on the tab stands in for its copy. §34
     if (copyOf(spell) || !(anyPlain || isGranted(spell)) || !isSubstitutable(spell, subs)) continue;
     if (spell._stats?.compendiumSource) uuids.add(spell._stats.compendiumSource);
@@ -296,7 +302,7 @@ async function substitutionChanges(actor, bookId, preparedUuids) {
     if (doc?.documentName !== "Item" || doc.type !== "spell") continue;
     if (granted(uuid, doc.name)) continue;
     const want = { uuid, slot: SLOT.regular, rule: null, meta: [], count: 0, cost: 1, marked: false };
-    const data = await copyData(doc, want, bookId, tag);
+    const data = await copyData(actor, doc, want, bookId, tag);
     foundry.utils.setProperty(data, `flags.${MODULE_ID}.${FLAG}.sub`, true);
     // After everything that is prepared.
     data.sort = 1_000_000;
@@ -327,7 +333,7 @@ function flexChanges(actor, bookId) {
   const seen = new Set();
   for (const spell of actor.itemTypes.spell) {
     const key = copyOf(spell)?.flex;
-    if (!key || spell.system?.spellbook !== bookId) continue;
+    if (!key || spellBook(spell) !== bookId) continue;
     const id = `${key}|${spell.system.level}`;
     const group = wanted.get(id);
     if (!group || seen.has(id)) {
@@ -351,7 +357,7 @@ function flexChanges(actor, bookId) {
       // Ahead of the level's other spells.
       sort: 1,
       system: {
-        spellbook: bookId,
+        profile: bookId,
         level: Number(id.slice(id.lastIndexOf("|") + 1)),
         domain: true,
         preparation: { value: group.capacity, max: group.capacity },
@@ -370,7 +376,7 @@ function flexChanges(actor, bookId) {
 export async function syncSubstitutions(actor, bookId) {
   // Rules work with or without a Spellbook. §34
   if (!takesRules(actor, bookId)) return;
-  if ((bookData(actor, bookId).spellPreparationMode || "prepared") !== "prepared") return;
+  if (modeOf(bookData(actor, bookId)) !== "prepared") return;
   const prepared = new Set(
     getCopies(actor, bookId)
       .filter((spell) => !copyOf(spell).sub)
@@ -386,14 +392,14 @@ export async function syncSubstitutions(actor, bookId) {
 }
 
 /** Creation data for one copy. `metamagics` is what the actor has, for a copy prepared with any. */
-async function copyData(doc, want, bookId, tag, metamagics = []) {
+async function copyData(actor, doc, want, bookId, tag, metamagics = []) {
   const data = game.items.fromCompendium(doc, { clearFolder: true });
-  foundry.utils.setProperty(data, "system.spellbook", bookId);
+  foundry.utils.setProperty(data, "system.profile", bookId);
   foundry.utils.setProperty(data, "system.level", Math.clamp(spellLevelFor(doc, tag), 0, 9));
   foundry.utils.setProperty(data, "system.preparation.value", want.count);
   foundry.utils.setProperty(data, "system.preparation.max", want.count);
   foundry.utils.setProperty(data, "system.domain", want.marked);
-  foundry.utils.setProperty(data, "system.slotCost", want.cost);
+  foundry.utils.setProperty(data, "system.slotCost", storedCost(actor, bookId, doc, want.cost));
   for (const [mark, field] of Object.entries(MARKS)) {
     foundry.utils.setProperty(data, `system.${field}`, want[mark] === true);
   }
@@ -458,7 +464,8 @@ export async function setPreparation(actor, bookId, plan) {
     kept.add(key);
     countChange(updateOf(spell), spell, want.count, hybrid);
     markChange(updateOf(spell), spell, want);
-    if (asCost(spell.system.slotCost) !== want.cost) updateOf(spell)["system.slotCost"] = want.cost;
+    const cost = storedCost(actor, bookId, spell, want.cost);
+    if ((spell._source.system.slotCost ?? null) !== cost) updateOf(spell)["system.slotCost"] = cost;
     if ((spell.system.domain === true) !== want.marked) updateOf(spell)["system.domain"] = want.marked;
     prepared.push({ special: want.slot === SLOT.special, name: spell.name, spell });
   }
@@ -466,7 +473,7 @@ export async function setPreparation(actor, bookId, plan) {
   // Every other spell in the book: prepared as the plan says, and unprepared when the
   // plan leaves it out, so the Spells tab ends up showing the loadout and nothing else.
   for (const spell of actor.itemTypes.spell) {
-    if (spell.system?.spellbook !== bookId || copyOf(spell) || spell.system.atWill) continue;
+    if (spellBook(spell) !== bookId || copyOf(spell) || spell.system.atWill) continue;
     const want = granted.get(spell.id);
     countChange(updateOf(spell), spell, want?.count ?? 0, hybrid);
     if (!want) {
@@ -486,7 +493,7 @@ export async function setPreparation(actor, bookId, plan) {
       missing.push(want.uuid);
       continue;
     }
-    const data = await copyData(doc, want, bookId, tag, metamagics);
+    const data = await copyData(actor, doc, want, bookId, tag, metamagics);
     toCreate.push(data);
     prepared.push({ special: want.slot === SLOT.special, name: doc.name, data });
   }

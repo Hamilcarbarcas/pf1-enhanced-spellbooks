@@ -1,5 +1,6 @@
 /* Every selector in this file is scoped to one of the module's own containers:
-   .pfesb-source     settings section on a spellbook item's Details tab
+   .pfesb-source     settings section on a spellbook item's Advanced tab
+   .pfesb-profile    settings block on a spellcasting profile's sheet
    .pfesb-spells-tab Spells tab on a spellbook item's sheet
    .pfesb-managed    Spells tab of a book that has a Spellbook
    .pfesb-ruled      Spells tab of any book that casts spells, for spell rules
@@ -25,6 +26,14 @@
   padding: 0.15rem 0.75rem;
   line-height: 1.4;
   font-size: var(--font-size-14);
+}
+
+.pfesb-managed > .pfesb-bar .pfesb-settings {
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  padding: 0.15rem 0.5rem;
 }
 
 .pfesb-managed li.item.pfesb-unprepared {
@@ -60,7 +69,7 @@
 }
 
 /* Preparation is set from the Spellbook. Uses left stay editable. */
-.pfesb-managed li.item .spell-uses .text-box[data-type="max"],
+.pfesb-managed li.item .spell-uses .text-box[data-path="system.preparation.max"],
 .pfesb-managed li.item .spell-uses .item-toggle-prepared {
   pointer-events: none;
 }
@@ -195,6 +204,11 @@
 .pfesb-spells-tab .pfesb-spells-open {
   width: 100%;
   margin-bottom: 0.35rem;
+}
+
+/* The tab scrolls as a whole, so nothing in it gives up its height. */
+.pfesb-spells-tab > * {
+  flex: none;
 }
 
 .pfesb-spells-tab .pfesb-spells-list {
@@ -618,8 +632,7 @@
 
 /* Metamagic (DESIGN.md §20). */
 
-.pfesb-managed li.item .pfesb-meta-cast,
-.pf1.sheet.actor .spellbook-group li.item .pfesb-meta-cast {
+.pf1.sheet.actor .spellcasting-profile li.item .pfesb-meta-cast {
   opacity: 0.8;
 }
 
@@ -804,13 +817,13 @@
   gap: 0.25rem;
 }
 
-/* This module's rows in a book's settings: the button fills its half of the row. */
-.pfesb-ruled .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields {
-  display: flex;
-  flex: 1;
+/* A class item's Spellbook rows sit among the sheet's own. */
+.pfesb-class-book {
+  display: contents;
 }
 
-.pfesb-ruled .spellbook-configuration :is(.pfesb-rules-open, .pfesb-known-open) .form-fields button {
+/* The settings block on a profile's sheet: a button fills its half of the row. */
+.pfesb-profile .form-fields button {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -872,7 +885,7 @@
 }
 
 /* Known against the limit, on a level heading of a book that knows a set number. */
-.pf1.sheet.actor .spellbook-header .pfesb-known-count {
+.pf1.sheet.actor .level-header .pfesb-known-count {
   flex: 0 0 auto;
   margin-left: auto;
   padding: 0 0.3rem;
@@ -882,14 +895,15 @@
   white-space: nowrap;
 }
 
-.pf1.sheet.actor .spellbook-header .pfesb-known-count.pfesb-over {
+.pf1.sheet.actor .level-header .pfesb-known-count.pfesb-over {
   color: var(--color-level-error, #b3413a);
   border-color: currentColor;
 }
 
-/* Little Helper's own count says less; this one stands in for it. */
-.pf1.sheet.actor .spellbook-header:has(.pfesb-known-count) .lil-spells-known {
-  display: none;
+/* A cast button in Edit mode, when the system's own does nothing either. */
+.pf1.sheet.actor .spellcasting-profile :is(.pfesb-meta-cast, .pfesb-sub-cast, .pfesb-flex-cast).disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 /* The rule editor: a rule's delete control sits at the end of its Name row. */

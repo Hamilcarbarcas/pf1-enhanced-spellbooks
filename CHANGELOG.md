@@ -5,6 +5,29 @@ matching each release tag.
 
 ## [Unreleased]
 
+**Needs Foundry v14 and PF1 v12.1.** Spellbook data from v13 is converted the first time a GM
+opens the world. **Back up the world first.**
+
+### Changed for Foundry v14 and PF1 v12
+- A class's spellbook settings moved from the Spells tab to **the sheet of its spellcasting
+  profile**: **Spellbook item**, **Known spells**, **Slots and substitution**, **Show unprepared
+  spells**, and **Favor spells when prepared**. A gear button beside **Prepare Spells** opens it.
+- **Use Enhanced Spellbooks** moved to the character settings window, under Options.
+- The extra spells per level that slot rules give a class like the arcanist are worked out live.
+  They are no longer written into the prepared offset as `1[Spell rules]`, and old ones are
+  removed.
+- The cast buttons this module adds to spell rows work in the sheet's Play mode, like the
+  system's own.
+- A metamagic script writes footnotes to `system.notes` and areas to `areaTemplate`. New helpers:
+  `meta.removeNotes` and `meta.book`.
+- New API call `getBookName(actor, bookId)`.
+
+### Fixed for PF1 v12.1
+- Domain and school spells past their own slots no longer count too many ordinary slots.
+- Bonus spells known that are marked as domain or school spells no longer count against the
+  spells known.
+- At-will spells can be cast with nothing prepared.
+
 ### Added
 - **Spell lists on slot rules**: spells dropped onto a slot rule fit it whatever their traits,
   for a group filled from a fixed list, such as a wizard's elemental school slot.

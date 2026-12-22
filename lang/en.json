@@ -4,8 +4,8 @@
       "Item": {
         "loot": {
           "spellbook": {
-            "Single": "Spellbook",
-            "Plural": "Spellbooks"
+            "one": "Spellbook",
+            "many": "Spellbooks"
           }
         }
       }
@@ -20,6 +20,12 @@
     "Actor": {
       "Use": "Use Enhanced Spellbooks",
       "UseHint": "Classes with a Spellbook setting use it on this actor. Default: on for player characters, off for NPCs."
+    },
+    "Profile": {
+      "Title": "Spellbook"
+    },
+    "Convert": {
+      "Failed": "{count} spells or classes could not be converted for the new system version. See the console for details."
     },
     "Class": {
       "Label": "Spellbook",
@@ -65,6 +71,7 @@
       "ShowUnprepared": "Show unprepared spells",
       "OpenFavored": "Favored Spells",
       "AutoFavor": "Favor spells when prepared",
+      "Settings": "Spellbook settings",
       "KnownCount": "Known: {used}/{max}",
       "KnownUnder": "{count} more can be learned at this level.",
       "KnownOver": "{count} more than this class can know at this level.",

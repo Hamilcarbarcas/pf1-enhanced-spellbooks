@@ -5,8 +5,9 @@ Separates what a Pathfinder 1e caster can cast right now from where that is deci
 **Manifest URL:** `https://github.com/Hamilcarbarcas/pf1-enhanced-spellbooks/releases/latest/download/module.json`
 
 ## Requirements
-- Foundry VTT v13
-- PF1e system v11.10
+- Foundry VTT v14
+- PF1e system v12.1
+- libWrapper
 
 ## Contents
 
@@ -61,8 +62,8 @@ Links' Spellcasting section). Below the book's settings, set **Spellbook**:
   cleric, and keeps a list of [favored spells](#favored-spells) for quick picking.
 
 The setting applies to player characters with that class. NPCs keep the system's normal
-spellcasting unless **Use Enhanced Spellbooks** is ticked under **Spellbook Usage** on the actor's
-**Settings** tab. Unticking it on a player character turns the module off for them the same way.
+spellcasting unless **Use Enhanced Spellbooks** is ticked under **Options** in the actor's character
+settings window. Unticking it on a player character turns the module off for them the same way.
 
 Unticked, the character keeps the system's own preparation, with no Spellbook, favored spells, or
 Prepare Spells window. Spell rules still work: [substitution](#substitution),
@@ -123,8 +124,8 @@ A spellbook on a character can be opened from the book icon on its inventory row
 Spellbook** on its Spells tab. Either opens the book for the character's class. If more than one
 of their classes can use the book, it asks which.
 
-Choose which item is a class's own spellbook with **Spellbook item**, in that class's settings on
-the Spells tab (the gears). An item opened from its own sheet can also be made the class's
+Choose which item is a class's own spellbook with **Spellbook item**, in that class's
+[spellbook settings](#the-spells-tab). An item opened from its own sheet can also be made the class's
 spellbook from the window. Choosing a book that is written for another class adds a section for
 this class, so two classes that choose the same book never share one list.
 
@@ -132,10 +133,12 @@ this class, so two classes that choose the same book never share one list.
 
 For a class with a Spellbook, the Spells tab shows only what is prepared:
 
-- Two buttons sit at the top of the class's spell list: **Open Spellbook** and **Prepare
-  Spells**.
-- Spells with nothing prepared are hidden. **Show unprepared spells**, in the class's settings
-  (the gears), brings them back dimmed, so leftover spells can be removed.
+- Buttons sit at the top of the class's spell list: **Open Spellbook**, **Prepare Spells**, and a
+  gear.
+- The gear opens the sheet of the class's spellcasting profile. The **Spellbook** block at its
+  bottom holds the class's spellbook settings.
+- Spells with nothing prepared are hidden. **Show unprepared spells**, in those settings, brings
+  them back dimmed, so leftover spells can be removed.
 - Preparation can't be changed on the tab. Uses left still can.
 
 For a class that knows a set number of spells, such as a sorcerer or inquisitor, every level's
@@ -181,7 +184,7 @@ also prepare any spell straight from the system's spell browser:
 - A prepared spell that is not in the favored list has a star on its row, which adds it.
 - The trash icon on a favored spell's row removes it from the list, here or in the Favored
   Spells window. A preparation of it already staged stays staged.
-- Tick **Favor spells when prepared**, in the class's settings on the Spells tab (the gears), to
+- Tick **Favor spells when prepared**, in the class's [spellbook settings](#the-spells-tab), to
   have **Apply** add every spell prepared from outside the favored list to it.
 
 ## Preparing spells
@@ -225,8 +228,8 @@ cost more. Rules are edited in two places:
 
 - **On a class feature**, with PF1 Enhanced Links active: **Edit rules** in the feature's
   Spellcasting section. The rules apply to the feature's class while the character has it.
-- **By hand**, for one character: **Slots and substitution** in the class's settings on the
-  Spells tab (the gears).
+- **By hand**, for one character: **Slots and substitution** in the **Spellbook** block on the
+  sheet of the class's spellcasting profile.
 
 | Field | Meaning |
 |---|---|
@@ -251,9 +254,9 @@ Domains feature carries one rule, ticked as filled by spells on the character, w
 level. Both domains' spells then share that one group.
 
 For a class that prepares each spell once, like the arcanist, the module raises the class's
-spells per level on the Spells tab by what the rules add, shown as `1[Spell rules]` in each
-level's prepared offset. For any other class, rules do not change how many special slots it has:
-set **Domain/School Slots**, in the same settings or on the feature, to the total the rules give.
+spells per level on the Spells tab by what the rules add. For any other class, rules do not change
+how many special slots it has: set the domain or school slots, on the spellcasting profile or on
+the feature, to the total the rules give.
 Slots no rule claims stay in the plain Domain Spells or School Spells group.
 
 ### Flexible slots
@@ -407,8 +410,8 @@ under the same name.
 
 **Known spells.** Each class keeps its own list of the spells it knows. A spell written into one
 of that class's own spellbooks is added to it, and stays on it if the spellbook is lost or the
-spell is taken out. Edit the list by hand with **Known spells**, in the class's settings on the
-Spells tab (the gears): drop spells in, browse for them, or remove them with the trash icon. A
+spell is taken out. Edit the list by hand with **Known spells**, in the class's
+[spellbook settings](#the-spells-tab): drop spells in, browse for them, or remove them with the trash icon. A
 spell still written in one of the class's own spellbooks can't be removed, and shows which
 spellbook holds it.
 
@@ -484,8 +487,9 @@ always apply.
 
 ## For other modules
 
-The API is at `game.modules.get("pf1-enhanced-spellbooks").api`. A book is named by its id on the
-actor, such as `primary`. `getManagedBooks(actor)` lists the ones this module handles.
+The API is at `game.modules.get("pf1-enhanced-spellbooks").api`. A book is named by the
+identifier of its spellcasting profile, such as `primary`. `getManagedBooks(actor)` lists the ones
+this module handles, and `getBookName(actor, bookId)` gives a book's display name.
 
 ### Preparing around a rest
 

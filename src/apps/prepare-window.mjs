@@ -8,6 +8,7 @@ import { CSS, LOG, SLOT, TEMPLATES } from "../const.mjs";
 import { restOnly } from "../settings.mjs";
 import {
   PREVIOUS_PROFILE,
+  bookData,
   bookName,
   bookOverride,
   deleteProfile,
@@ -24,7 +25,7 @@ import { afterApply, clearPending, getPending, setPending } from "../pending.mjs
 import { chooseMetamagic, getMetamagics, metaLabels, metaLevels } from "../metamagic.mjs";
 import { checkContext } from "../metamagic-rules.mjs";
 import { CHECK, checkSpell, getPool, resolveBorrowed, setCheck, syncKnown } from "../borrow.mjs";
-import { syncRuleOffsets } from "../sync.mjs";
+
 import { DEFAULT_GROUP, costOf, getGroups, getRules, groupOfGranted, knownBonus, matches } from "../rules.mjs";
 import {
   browseSpells,
@@ -284,7 +285,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         uuid: source.uuid,
         slot,
         rule,
-        cost: slot === SLOT.special ? 1 : costOf(this.#rules, source),
+        cost: slot === SLOT.special ? 1 : this.#costOf(source),
         marked: granted ? source.marked : group?.marked ?? false,
         meta: granted ? [] : line.meta ?? [],
         count,
@@ -393,7 +394,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       const max = this.#maxPrepared(line);
       // An ordinary slot's cost follows the rules as they stand now.
       const entry = line.granted ? null : this.#lookup(line.uuid);
-      if (entry && line.slot !== SLOT.special) line.cost = costOf(rules, entry);
+      if (entry && line.slot !== SLOT.special) line.cost = this.#costOf(entry, rules);
       if (!planned.has(line.level)) planned.set(line.level, []);
       planned.get(line.level).push({
         ...line,
@@ -554,7 +555,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
           entries: [
             ...granted,
             ...entries.map((entry) => {
-              const cost = costOf(rules, entry);
+              const cost = this.#costOf(entry, rules);
               // A favored spell can be taken off the list from here as well.
               return withPlanned(`${entry.uuid}|`, entry, { cost, costly: cost > 1, offList: entry.onList === false, unfavorable: this.#open });
             }),
@@ -733,7 +734,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       uuid,
       slot,
       rule,
-      cost: group ? 1 : costOf(this.#rules, entry),
+      cost: group ? 1 : this.#costOf(entry),
       marked: group?.marked ?? false,
       meta: [...meta].sort(),
       name: entry.name,
@@ -744,6 +745,11 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       quick: !!entry.quick,
       atWill: entry.atWill === true,
     });
+  }
+
+  /** Ordinary slots a spell takes in this book. */
+  #costOf(spell, rules = this.#rules) {
+    return costOf(rules, spell, bookData(this.#actor, this.#bookId));
   }
 
   /** Stage a marked spell on the actor into a special slot. */
@@ -939,7 +945,7 @@ class PrepareWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static async #view(event, target) {
     const doc = await fromUuid(target.closest("[data-uuid]")?.dataset.uuid).catch(() => null);
-    if (doc) doc.sheet.render(true);
+    if (doc) doc.sheet.render({ force: true });
     else ui.notifications.warn("PF1ESB.Source.Missing", { localize: true });
   }
 
@@ -1109,7 +1115,7 @@ export function openPrepare(actor, bookId, { mode = MODE.apply, allow = false } 
   app.setAllowed(allow);
   // Spellbooks written before the known list existed are caught up here. §21.3
   syncKnown(actor, bookId).catch((err) => console.error(LOG, "updating known spells failed", err));
-  syncRuleOffsets(actor).catch((err) => console.error(LOG, "updating the spells per level failed", err));
+
   app.render({ force: true }).catch((err) => console.error(LOG, "the Prepare Spells window failed to open", err));
   return app;
 }

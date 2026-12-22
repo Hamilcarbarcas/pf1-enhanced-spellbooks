@@ -4,6 +4,7 @@
  */
 
 import {
+  bookName,
   deleteProfile,
   getConfig,
   getManagedBooks,
@@ -89,6 +90,8 @@ export const api = {
   getConfig,
   getManagedBooks,
   getSlots,
+  /** A book's display name: `(actor, bookId)`. */
+  getBookName: bookName,
 
   /** Source items on an actor, each with whether it can be prepared from right now. */
   getSources: (actor) => getSources(actor).map((item) => ({ item, available: isAvailable(item) })),

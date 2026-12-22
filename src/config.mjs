@@ -5,14 +5,14 @@
 import { SOURCE_SUBTYPE } from "./const.mjs";
 
 // Under the PF1 namespace: the system builds subtype label keys from the subtype itself.
-const LABEL = "PF1.Subtypes.Item.loot.spellbook.Plural";
+const LABEL = "PF1.Subtypes.Item.loot.spellbook.many";
 
 /** Call at `init`, so the system's own setup pass labels the new entries. */
 export function registerCategory() {
   const cfg = pf1.config;
 
   cfg.lootTypes[SOURCE_SUBTYPE] ??= LABEL;
-  if (!cfg.unequippableLoot.includes(SOURCE_SUBTYPE)) cfg.unequippableLoot.push(SOURCE_SUBTYPE);
+  cfg.unequippableLoot.add(SOURCE_SUBTYPE);
 
   cfg.sheetSections.inventory[SOURCE_SUBTYPE] ??= {
     label: LABEL,

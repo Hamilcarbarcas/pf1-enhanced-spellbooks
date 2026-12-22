@@ -50,7 +50,7 @@ async function offerPreparation(actor) {
 export function registerRest() {
   // Fired on the client that ran the rest, after the system has restored uses, so kept
   // spells are already full and new ones arrive full.
-  Hooks.on("pf1ActorRest", (actor, options) => {
+  Hooks.on("pf1.rest", (actor, options) => {
     if (!actor?.isOwner || options?.restoreDailyUses !== true) return;
     resetChecks(actor)
       .then(() => offerPreparation(actor))

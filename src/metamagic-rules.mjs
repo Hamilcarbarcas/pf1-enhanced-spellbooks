@@ -6,6 +6,7 @@
  */
 
 import { MODULE_ID } from "./const.mjs";
+import { bookData } from "./books.mjs";
 import { traitsOf } from "./rules.mjs";
 import { mapDice } from "./metamagic.mjs";
 
@@ -28,7 +29,7 @@ const AREA_SHAPES = ["radius", "cone", "line", "cylinder", "cube", "square"];
 const TARGET_KINDS = ["self", "creature", "creatures", "object", "area", "effect"];
 const TARGET_TAGS = ["willing", "living", "undead", "humanoid", "animal", "touched"];
 /** A template's type, read as an area's shape when the spell has no facts. */
-const TEMPLATE_SHAPES = { circle: "radius", cone: "cone", ray: "line", rect: "square" };
+const TEMPLATE_SHAPES = { circle: "radius", cone: "cone", line: "line", rectangle: "square" };
 /** Words in a spell's area or effect line, read when the spell has no facts. */
 const AREA_WORDS = new RegExp(`\\b(${[...AREA_FORMS, ...AREA_SHAPES].join("|")})\\b`, "gi");
 /** Mythic is out (§20.12). */
@@ -50,7 +51,7 @@ export const TESTS = {
   damage: {},
   dice: {},
   cappedDice: {},
-  save: { values: () => ({ any: "PF1ESB.Meta.Values.any", ...pick(pf1.config.savingThrows, SAVE_TYPES), ...local("Save", [...SAVE_EFFECTS, "harmless"]) }) },
+  save: { values: () => ({ any: "PF1ESB.Meta.Values.any", ...saveLabels(), ...local("Save", [...SAVE_EFFECTS, "harmless"]) }) },
   sr: {},
   range: { values: () => pf1.config.distanceUnits },
   duration: { values: () => local("Duration", ["instantaneous", "permanent", "timed", "concentration"]), min: true },
@@ -66,8 +67,8 @@ function local(group, keys) {
   return Object.fromEntries(keys.map((key) => [key, `PF1ESB.Meta.Values.${group}.${key}`]));
 }
 
-function pick(table, keys) {
-  return Object.fromEntries(keys.filter((key) => table?.[key]).map((key) => [key, table[key]]));
+function saveLabels() {
+  return Object.fromEntries(SAVE_TYPES.map((key) => [key, pf1.config.savingThrows[key].label]));
 }
 
 /** A rule with every field present. Unknown tests are dropped by the caller. */
@@ -104,7 +105,10 @@ export function normalizeOptions(list) {
 /*  Reading the spell                           */
 /* -------------------------------------------- */
 
-const actionsOf = (spell) => (Array.isArray(spell?.system?.actions) ? spell.system.actions : null);
+/** A compendium index entry, which knows only some of its spell's fields. A document or its data has them all. */
+const isIndexEntry = (spell) => !!spell?.uuid && !spell.documentName;
+/** A spell's actions, or null for an index entry. The system stores a spell with none without the field. */
+const actionsOf = (spell) => (spell?.system?.actions || !isIndexEntry(spell) ? Object.values(spell?.system?.actions ?? {}) : null);
 const factsOf = (spell) => spell?.flags?.[MODULE_ID]?.[FACTS] ?? null;
 
 /**
@@ -115,7 +119,7 @@ const factsOf = (spell) => spell?.flags?.[MODULE_ID]?.[FACTS] ?? null;
  * @param {string} bookId
  */
 export function checkContext(actor, bookId) {
-  const book = actor?.system?.attributes?.spells?.spellbooks?.[bookId] ?? null;
+  const book = bookData(actor, bookId);
   let rollData = {};
   try {
     rollData = actor?.getRollData?.() ?? {};
@@ -185,7 +189,7 @@ const CHECKS = {
 
   component(values, spell) {
     const components = spell?.system?.components;
-    if (!components) return null;
+    if (!components) return isIndexEntry(spell) ? null : false;
     return values.some((name) => (name === "divineFocus" ? Number(components[name]) > 0 : components[name] === true));
   },
 
@@ -222,12 +226,12 @@ const CHECKS = {
     ]);
   },
 
-  // The database's word first (PF1's field is often left out); left out, it is no, as
-  // PF1 shows it; an index entry can't tell.
+  // The database's word first; then the spell's own, where only a no is stored. An index
+  // entry can't tell.
   sr(values, spell, actions) {
     const fact = factsOf(spell)?.sr;
     if (typeof fact === "boolean") return fact;
-    return actions ? spell.system.sr === true : null;
+    return actions ? spell.system.sr !== false : null;
   },
 
   range: (values, spell, actions) => actions && anyOf(values, actions.map((action) => action.range?.units ?? "")),
@@ -261,7 +265,7 @@ const CHECKS = {
 
   area(values, spell, actions) {
     const facts = factsOf(spell);
-    const template = actions?.find((action) => action.measureTemplate?.type)?.measureTemplate ?? null;
+    const template = actions?.find((action) => action.areaTemplate?.type)?.areaTemplate ?? null;
     // Without facts, the words of the area and effect lines: "20-ft.-radius spread".
     const words = new Set(
       (actions ?? []).flatMap((action) => [...`${action.area ?? ""} ${action.effect ?? ""}`.matchAll(AREA_WORDS)].map((m) => m[1].toLowerCase()))

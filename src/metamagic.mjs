@@ -5,7 +5,7 @@
  */
 
 import { LOG, MODULE_ID } from "./const.mjs";
-import { bookData } from "./books.mjs";
+import { bookData, castsLeft, spellBook, spendSlot } from "./books.mjs";
 import { SCRIPT_PREFIX, watchCast } from "./held.mjs";
 import {
   checkContext,
@@ -45,7 +45,7 @@ const esc = (text) => foundry.utils.escapeHTML(String(text ?? ""));
 const asInt = (value, min = 0) => Math.max(min, Math.floor(Number(value) || 0));
 
 // Before the system's own init, which is when it builds its registries.
-Hooks.on("pf1RegisterScriptCalls", (registry) => {
+Hooks.on("pf1.register.ScriptCalls", (registry) => {
   try {
     registry.register(MODULE_ID, SCRIPT_CATEGORY, {
       itemTypes: ["feat"],
@@ -166,12 +166,14 @@ export function metaLabels(list, metamagics, spell = null, ctx = null) {
 }
 
 const times = (formula, factor) => `(${formula}) * ${factor}`;
-const actionsOf = (spell) => spell?.system?.actions ?? [];
-/** Descriptor keys as stored: a list (PF1 v11 source data). */
+const actionsOf = (spell) => Object.values(spell?.system?.actions ?? {});
+/** Descriptor keys as stored: a list, or a set on a prepared spell. */
 const descriptorsOf = (spell) => {
   const raw = spell?.system?.descriptors;
-  return Array.isArray(raw) ? [...raw] : [...(raw?.base ?? raw?.value ?? [])];
+  return [...(raw ?? [])];
 };
+/** The names area templates had before PF1 v12, still found in metamagic scripts. */
+const OLD_SHAPES = { ray: "line", rect: "rectangle" };
 const damagesOf = (spell) => actionsOf(spell).flatMap((action) => action.damage?.parts ?? []).filter((part) => part?.formula);
 /** Actions that deal hit point damage: any with damage parts, other than healing. */
 const harmfulOf = (spell) => actionsOf(spell).filter((action) => action.actionType !== "heal" && action.damage?.parts?.length);
@@ -295,12 +297,13 @@ export const helpers = {
 
   /**
    * Multiply the size of every measured template, and the distances in its area text.
-   * `types` limits it to those template types ("circle", "cone", "ray", "rect").
+   * `types` limits it to those template types ("circle", "cone", "line", "rectangle").
    */
   area(spell, factor, { types = null } = {}) {
+    const wanted = types?.map((type) => OLD_SHAPES[type] ?? type);
     for (const action of actionsOf(spell)) {
-      const template = action.measureTemplate;
-      if (!template?.size || (types && !types.includes(template.type))) continue;
+      const template = action.areaTemplate;
+      if (!template?.size || (wanted && !wanted.includes(template.type))) continue;
       template.size = times(template.size, factor);
       if (typeof action.area === "string") {
         action.area = action.area.replace(FEET_TEXT, (n) => String(Math.floor(Number(n) * factor)));
@@ -404,8 +407,19 @@ export const helpers = {
   /** Add a line to the spell's footnotes, for an effect that is read and not computed. */
   note(spell, text) {
     if (!text || !spell?.system) return;
-    spell.system.attackNotes = [...(spell.system.attackNotes ?? []), String(text)];
+    (spell.system.notes ??= {})[foundry.utils.randomID()] = { text: String(text), type: "footer" };
   },
+
+  /** Take out the spell's own footnotes whose text passes `test`, a function or a pattern. */
+  removeNotes(spell, test) {
+    const hit = typeof test === "function" ? test : (text) => test.test(text);
+    for (const [id, note] of Object.entries(spell?.system?.notes ?? {})) {
+      if (note?.type === "footer" && hit(String(note.text ?? ""))) delete spell.system.notes[id];
+    }
+  },
+
+  /** The spellcasting profile's data a spell is cast from (`cl.total`, `ability`, ...), or null. */
+  book: (actor, spell) => bookData(actor, spellBook(spell)),
 
   /**
    * Give the spell a script call of its own, run when it is used: "use" (before its card,
@@ -414,15 +428,13 @@ export const helpers = {
    */
   addScript(spell, category, code, name = "") {
     const system = (spell.system ??= {});
-    system.scriptCalls = [...(system.scriptCalls ?? [])];
-    system.scriptCalls.push({
-      _id: foundry.utils.randomID(16),
+    (system.scriptCalls ??= {})[foundry.utils.randomID()] = {
       name: `${SCRIPT_PREFIX}${name}`,
       img: "icons/svg/book.svg",
       type: "script",
       category,
       value: String(code),
-    });
+    };
   },
 
   /**
@@ -470,7 +482,7 @@ export const helpers = {
  * @returns {Promise<{added: number, raised: number, labels: string[]}>} What was applied.
  */
 export async function applyMetamagic(data, list, metamagics, { spontaneous = false, ctx = null } = {}) {
-  ctx ??= checkContext(metamagics.find((m) => m.item?.actor)?.item.actor, data.system?.spellbook);
+  ctx ??= checkContext(metamagics.find((m) => m.item?.actor)?.item.actor, spellBook(data));
   // Costs come from the spell as it was, before any metamagic changed it.
   const labels = metaLabels(list, metamagics, data, ctx);
   const resolved = resolveMeta(list, metamagics, data, ctx);
@@ -603,12 +615,11 @@ export async function chooseMetamagic(metamagics, { title, summary = null, spell
  */
 export async function castWithMetamagic(actor, item) {
   const metamagics = getMetamagics(actor);
-  const bookId = item.system?.spellbook;
-  const book = bookData(actor, bookId);
-  if (!metamagics.length || !book) return;
+  const bookId = spellBook(item);
+  if (!metamagics.length || !bookData(actor, bookId)) return;
 
   const base = item.system.level ?? 0;
-  const left = (level) => book.spells?.[`spell${level}`]?.value ?? 0;
+  const left = (level) => castsLeft(actor, bookId, level);
   const label = (level) => game.i18n.localize(pf1.config.spellLevels?.[level] ?? String(level));
   const spell = item.toObject();
   const ctx = checkContext(actor, bookId);
@@ -639,11 +650,9 @@ export async function castWithMetamagic(actor, item) {
     // Free of its own cast: the higher level pays, below. A cast a metamagic held (Delayed,
     // Familiar) calls its card off, and still takes the slot. §20.11.1
     const { result, held } = await watchCast(changed, () => changed.use({ cost: 0 }));
-    if (!held && (!result || result.err || result.reject)) return;
+    if (!held && (!result || result.error)) return;
 
-    await actor.update({
-      [`system.attributes.spells.spellbooks.${bookId}.spells.spell${level}.value`]: Math.max(0, left(level) - 1),
-    });
+    await spendSlot(actor, bookId, level);
   } catch (err) {
     console.error(LOG, "casting with metamagic failed", err);
   }

@@ -12,7 +12,6 @@ import {
   getConfig,
   getManagedBooks,
   isOnList,
-  listTag,
   readableTags,
   spellLevelFor,
 } from "./books.mjs";
@@ -47,7 +46,7 @@ export function isSource(item) {
 
 /** Source items on an actor, those inside containers included. */
 export function getSources(actor) {
-  return [...(actor?.allItems ?? actor?.items ?? [])].filter(isSource);
+  return [...(actor?.items ?? [])].filter(isSource);
 }
 
 /**
@@ -140,7 +139,7 @@ export async function addSection(item, tag, entries = {}) {
 
 export async function removeSection(item, sectionId) {
   if (!sectionId || sectionId === MAIN_SECTION) return;
-  return item.update({ [`flags.${MODULE_ID}.${FLAG}.sections.-=${sectionId}`]: null });
+  return item.update({ [`flags.${MODULE_ID}.${FLAG}.sections.${sectionId}`]: _del });
 }
 
 /** Store a section's class or highest level. An added section's class can't be blank or taken. */
@@ -415,7 +414,7 @@ export async function forget(target, entryIds) {
   const entries = listData(list).entries ?? {};
   const update = {};
   for (const id of [entryIds].flat()) {
-    if (id in entries) update[`${list.path}.entries.-=${id}`] = null;
+    if (id in entries) update[`${list.path}.entries.${id}`] = _del;
   }
   if (Object.keys(update).length) await list.doc.update(update);
 }
@@ -473,6 +472,15 @@ export async function resolveEntries(entries, tag) {
   });
 }
 
+/** The price stored on an item, in gp whatever coin it is set in. */
+export function storedPrice(item) {
+  const { base, unit } = item._source.system.price ?? {};
+  return Math.max(0, Number(base) || 0) * copperRate(unit) / copperRate("gp");
+}
+
+/** What one coin is worth in copper. */
+const copperRate = (unit) => pf1.config.currency.rate[unit || pf1.config.currency.standard] ?? 1;
+
 /**
  * Bring a spellbook's price in line with what it holds: its empty value plus each
  * spell's. The first time, the price it has becomes its empty value. A familiar has no
@@ -486,13 +494,16 @@ export async function syncValue(item) {
   const update = {};
   let base = cfg.baseValue;
   if (base === null) {
-    base = Math.max(0, Number(item.system?.price) || 0);
+    base = storedPrice(item);
     update[`flags.${MODULE_ID}.${FLAG}.baseValue`] = base;
   }
   // Every section's spells, each at its own class's level. §28.3
   const held = (await resolveSections(item)).flatMap(({ resolved }) => resolved.filter((entry) => !entry.missing));
   const price = Math.round(bookValue(held, cfg.pageCost, base) * 100) / 100;
-  if (price !== Number(item.system?.price)) update["system.price"] = price;
+  if (price !== Math.round(storedPrice(item) * 100) / 100) {
+    const { unit } = item._source.system.price ?? {};
+    update["system.price.base"] = Math.round((price * copperRate("gp") * 100) / copperRate(unit)) / 100;
+  }
   if (Object.keys(update).length) await item.update(update);
 }
 

@@ -3,7 +3,7 @@
  * lists what it holds. DESIGN.md §5.2b, §13.9.
  */
 
-import { CSS, LOG } from "../const.mjs";
+import { CSS, LOG, MODULE_ID, TEMPLATES } from "../const.mjs";
 import {
   PAGE_COST,
   SOURCE_TYPE,
@@ -18,11 +18,13 @@ import {
   resolveSections,
   setSectionConfig,
   setSourceConfig,
+  storedPrice,
 } from "../sources.mjs";
 import { setOwner } from "../borrow.mjs";
 import { groupByLevel, levelLabel } from "../apps/shared.mjs";
 import { openFromItem } from "../apps/spellbook-window.mjs";
 import { makeCollapsible } from "../common/sheet/collapse.mjs";
+import { registerSheetSection } from "../common/sheet/inject.mjs";
 
 const M = `${CSS}source`;
 const TAB = `${CSS}spells`;
@@ -30,46 +32,48 @@ const t = (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localiz
 const esc = (text) => foundry.utils.escapeHTML(String(text ?? ""));
 const { DialogV2 } = foundry.applications.api;
 
-/** The primary tab each open sheet was last on. */
-const lastTab = new WeakMap();
-
 /** A class tag as a name: the actor's own class when it has one, else the tag. */
 function className(item, tag) {
   if (!tag) return t("PF1ESB.Source.AnyClass");
   return item.actor?.itemTypes?.class?.find((c) => c.system.tag === tag)?.name ?? tag;
 }
 
-/** The settings section on the Advanced tab. */
-function injectConfig(app, tab) {
-  const item = app.item;
-  tab.querySelector(`:scope > .${M}`)?.remove();
+/** Every class tag that casts, for the class fields' suggestions. */
+const classTags = (item) =>
+  [
+    ...new Set([
+      ...Object.keys(pf1.config.classCasterType ?? {}),
+      ...(item.actor?.itemTypes?.class ?? []).map((c) => c.system.tag),
+    ]),
+  ].sort();
 
+const classList = (item, id) =>
+  `<datalist id="${id}">${classTags(item).map((tag) => `<option value="${esc(tag)}">`).join("")}</datalist>`;
+
+const classListId = (app) => `${M}-classes-${app.id}`;
+
+/** The settings section on the Advanced tab. The injector locks it on a sheet that can't be edited. */
+function renderConfig(app) {
+  const item = app.item;
   const cfg = getSourceConfig(item);
-  const dis = app.isEditable ? "" : " disabled";
   // What the book physically is and costs is the GM's to set. §23
-  const gm = app.isEditable && game.user.isGM ? "" : " disabled";
+  const gm = game.user.isGM ? "" : " disabled";
   const isBook = cfg.type === SOURCE_TYPE.book;
   const typeOption = (value, key) =>
     `<option value="${value}"${cfg.type === value ? " selected" : ""}>${esc(t(key))}</option>`;
-  const tags = new Set([
-    ...Object.keys(pf1.config.classCasterType ?? {}),
-    ...(item.actor?.itemTypes?.class ?? []).map((c) => c.system.tag),
-  ]);
-  const listId = `${M}-classes-${app.appId}`;
+  const listId = classListId(app);
   // Further classes the book is written for, each its own list. §28.6
   const added = getSections(item).filter((part) => !part.main);
   const costOption = (value, key) =>
     `<option value="${value}"${cfg.pageCost === value ? " selected" : ""}>${esc(t(key))}</option>`;
 
-  const section = document.createElement("div");
-  section.className = M;
-  section.innerHTML = `
+  return `<div class="${M}">
     <h3 class="form-header ${M}-header"><i class="fa-solid fa-book-open"></i> ${esc(t("PF1ESB.Source.Title"))}</h3>
     <div class="${M}-body">
       <div class="form-group">
         <label>${esc(t("PF1ESB.Source.Type"))}</label>
         <div class="form-fields">
-          <select data-key="type"${dis}>
+          <select data-key="type">
             ${typeOption(SOURCE_TYPE.book, "PF1ESB.Source.TypeBook")}
             ${typeOption(SOURCE_TYPE.familiar, "PF1ESB.Source.TypeFamiliar")}
           </select>
@@ -78,10 +82,10 @@ function injectConfig(app, tab) {
       <div class="form-group">
         <label data-tooltip="PF1ESB.Source.OwnerHint">${esc(t("PF1ESB.Source.Owner"))}</label>
         <div class="form-fields">
-          <input type="text" data-key="owner" value="${esc(cfg.owner)}"${dis}>
+          <input type="text" data-key="owner" value="${esc(cfg.owner)}">
           ${
             item.actor
-              ? `<button type="button" class="${M}-mine" data-tooltip="PF1ESB.Source.Mine"${dis}><i class="fa-solid fa-user-check" inert></i></button>`
+              ? `<button type="button" class="${M}-mine" data-tooltip="PF1ESB.Source.Mine"><i class="fa-solid fa-user-check" inert></i></button>`
               : ""
           }
         </div>
@@ -90,14 +94,14 @@ function injectConfig(app, tab) {
         <label data-tooltip="PF1ESB.Source.ClassHint">${esc(t("PF1ESB.Source.Class"))}</label>
         <div class="form-fields">
           <input type="text" data-key="class" value="${esc(cfg.class)}" list="${listId}"
-            placeholder="${esc(t("PF1ESB.Source.AnyClass"))}"${dis}>
-          <datalist id="${listId}">${[...tags].sort().map((tag) => `<option value="${esc(tag)}">`).join("")}</datalist>
+            placeholder="${esc(t("PF1ESB.Source.AnyClass"))}">
+          ${classList(item, listId)}
         </div>
       </div>
       <div class="form-group">
         <label>${esc(t("PF1ESB.Source.MaxLevel"))}</label>
         <div class="form-fields">
-          <input type="number" data-key="maxLevel" value="${cfg.maxLevel}" min="0" max="9" step="1"${dis}>
+          <input type="number" data-key="maxLevel" value="${cfg.maxLevel}" min="0" max="9" step="1">
         </div>
       </div>
       ${added
@@ -106,10 +110,10 @@ function injectConfig(app, tab) {
       <div class="form-group ${M}-section" data-section="${esc(part.id)}">
         <label data-tooltip="PF1ESB.Source.SectionHint">${esc(t("PF1ESB.Source.SectionLabel"))}</label>
         <div class="form-fields">
-          <input type="text" data-section-key="class" value="${esc(part.class)}" list="${listId}"${dis}>
+          <input type="text" data-section-key="class" value="${esc(part.class)}" list="${listId}">
           <input type="number" data-section-key="maxLevel" value="${part.maxLevel}" min="0" max="9" step="1"
-            data-tooltip="PF1ESB.Source.MaxLevel"${dis}>
-          <button type="button" class="${M}-remove-section" data-tooltip="PF1ESB.Source.RemoveSection"${dis}><i class="fa-solid fa-trash" inert></i></button>
+            data-tooltip="PF1ESB.Source.MaxLevel">
+          <button type="button" class="${M}-remove-section" data-tooltip="PF1ESB.Source.RemoveSection"><i class="fa-solid fa-trash" inert></i></button>
         </div>
       </div>`
         )
@@ -150,18 +154,22 @@ function injectConfig(app, tab) {
         <label data-tooltip="PF1ESB.Source.BaseValueHint">${esc(t("PF1ESB.Source.BaseValue"))}</label>
         <div class="form-fields">
           <input type="number" data-key="baseValue" value="${cfg.baseValue ?? ""}" min="0" step="any"
-            placeholder="${Number(item.system?.price) || 0}"${gm}>
+            placeholder="${storedPrice(item)}"${gm}>
         </div>
       </div>`
           : ""
       }
-    </div>`;
-  tab.append(section);
+    </div>
+  </div>`;
+}
+
+function activateConfig(app, section) {
+  const item = app.item;
+  const listId = classListId(app);
 
   // No `name` on these, so the sheet's own submit skips them.
   for (const field of section.querySelectorAll("[data-key]")) {
-    field.addEventListener("change", (event) => {
-      event.stopPropagation();
+    field.addEventListener("change", () => {
       const key = field.dataset.key;
       let value = field.value.trim();
       // The owner is a name and an id, written together.
@@ -177,8 +185,7 @@ function injectConfig(app, tab) {
   }
 
   for (const field of section.querySelectorAll("[data-section-key]")) {
-    field.addEventListener("change", async (event) => {
-      event.stopPropagation();
+    field.addEventListener("change", async () => {
       const sectionId = field.closest("[data-section]").dataset.section;
       const key = field.dataset.sectionKey;
       const value = key === "maxLevel" ? (field.value === "" ? 9 : Math.clamp(Math.floor(Number(field.value) || 0), 0, 9)) : field.value;
@@ -199,7 +206,7 @@ function injectConfig(app, tab) {
       window: { title: "PF1ESB.Source.AddSection" },
       content: `<div class="form-group"><label>${esc(t("PF1ESB.Source.Class"))}</label>
         <div class="form-fields"><input type="text" name="tag" list="${listId}-add" autofocus>
-        <datalist id="${listId}-add">${[...tags].sort().map((tag) => `<option value="${esc(tag)}">`).join("")}</datalist></div></div>`,
+        ${classList(item, `${listId}-add`)}</div></div>`,
       ok: { callback: (event, button) => button.form.elements.tag.value.trim() },
       rejectClose: false,
     });
@@ -240,19 +247,12 @@ function injectConfig(app, tab) {
   });
 }
 
-/** The read-only Spells tab, after Details. */
-async function injectTab(app, root) {
+/** What the Spells tab shows: the book's spells, read-only. */
+async function renderSpells(app) {
   const item = app.item;
-  const nav = root.querySelector("nav.tabs[data-group='primary']");
-  const body = root.querySelector("section.primary-body");
-  const after = nav?.querySelector('a[data-tab="details"]');
-  if (!nav || !body || !after) return;
-
   const cfg = getSourceConfig(item);
   const sections = getSections(item);
   const parts = (await resolveSections(item)).map(({ section, resolved }) => ({ part: section, resolved }));
-  // The sheet may have been redrawn or closed while the indexes loaded.
-  if (!root.isConnected || nav.querySelector(`a[data-tab="${TAB}"]`)) return;
 
   const row = (entry) => `
     <li class="${CSS}row${entry.missing ? ` ${CSS}missing` : ""}">
@@ -286,18 +286,7 @@ async function injectTab(app, root) {
 
   const pages = cfg.pages ? t("PF1ESB.Book.PagesOf", { used, total: cfg.pages }) : String(used);
 
-  const link = document.createElement("a");
-  link.className = "item";
-  link.dataset.tab = TAB;
-  link.dataset.group = "primary";
-  link.textContent = t("PF1ESB.Source.Tab");
-  after.after(link);
-
-  const panel = document.createElement("div");
-  panel.className = `tab ${TAB}-tab`;
-  panel.dataset.group = "primary";
-  panel.dataset.tab = TAB;
-  panel.innerHTML = `
+  return `<div>
     <div class="${CSS}book-facts">
       <span><strong>${esc(t("PF1ESB.Book.Type"))}</strong> ${esc(sections.map((part) => className(item, part.class)).join(", "))}</span>
       <span><strong>${esc(t("PF1ESB.Book.Spells"))}</strong> ${total}</span>
@@ -308,10 +297,17 @@ async function injectTab(app, root) {
         ? `<button type="button" class="${TAB}-open"><i class="fa-solid fa-book-open" inert></i> ${esc(t("PF1ESB.Tab.Open"))}</button>`
         : ""
     }
-    <div class="${TAB}-list">${levels}</div>`;
-  body.append(panel);
+    <div class="${TAB}-list">${levels}</div>
+  </div>`;
+}
 
-  panel.querySelector(`.${TAB}-open`)?.addEventListener("click", (event) => {
+function activateSpells(app, panel) {
+  const item = app.item;
+
+  // Only opens a window, so it works on a sheet that can't be edited too.
+  const button = panel.querySelector(`.${TAB}-open`);
+  if (button) button.disabled = false;
+  button?.addEventListener("click", (event) => {
     event.preventDefault();
     openFromItem(item);
   });
@@ -320,31 +316,55 @@ async function injectTab(app, root) {
     anchor.addEventListener("click", async (event) => {
       event.preventDefault();
       const doc = await fromUuid(anchor.dataset.uuid).catch(() => null);
-      if (doc) doc.sheet.render(true);
+      if (doc) doc.sheet.render({ force: true });
       else ui.notifications.warn("PF1ESB.Source.Missing", { localize: true });
     });
   }
+}
 
-  // The system bound its tabs before this one existed, so a redraw drops back to
-  // another tab. Its click handling is delegated, so only the restore is needed.
-  nav.addEventListener("click", (event) => {
-    const clicked = event.target.closest("a[data-tab]");
-    if (clicked) lastTab.set(app, clicked.dataset.tab);
-  });
-  if (lastTab.get(app) === TAB) app._tabs?.find((tabs) => tabs.group === "primary")?.activate(TAB);
+/** Give spellbook items a Spells tab of the sheet's own, after Details. */
+function declareTab() {
+  const sheet = "pf1.applications.item.abstract.PhysicalItemSheetPF.prototype";
+  libWrapper.register(
+    MODULE_ID,
+    `${sheet}._getTabsConfig`,
+    function (wrapped, group) {
+      const config = wrapped(group);
+      if (group !== "primary" || !isSource(this.item)) return config;
+      const tabs = [...config.tabs];
+      tabs.splice(tabs.findIndex((tab) => tab.id === "details") + 1, 0, { id: TAB, label: "PF1ESB.Source.Tab" });
+      return { ...config, tabs };
+    },
+    "WRAPPER"
+  );
+  libWrapper.register(
+    MODULE_ID,
+    `${sheet}._configureRenderParts`,
+    function (wrapped, options) {
+      const parts = wrapped(options);
+      if (isSource(this.item)) parts[TAB] = { template: `${TEMPLATES}/source-tab.hbs`, templates: [], scrollable: [""] };
+      return parts;
+    },
+    "WRAPPER"
+  );
 }
 
 export function registerSourceSection() {
-  Hooks.on("renderItemSheetPF", (app, html) => {
-    const item = app.item;
-    if (!isSource(item)) return;
-    try {
-      const root = html?.[0] ?? html;
-      const advanced = root?.querySelector?.('.tab[data-tab="advanced"]');
-      if (advanced) injectConfig(app, advanced.querySelector(":scope > .flexcol") ?? advanced);
-      injectTab(app, root).catch((err) => console.error(LOG, "Spellbook item tab failed", err));
-    } catch (err) {
-      console.error(LOG, "Spellbook item section failed", err);
-    }
+  declareTab();
+  registerSheetSection({
+    id: `${MODULE_ID}.source`,
+    host: "item",
+    part: "advanced",
+    when: (app) => isSource(app.item),
+    render: renderConfig,
+    activate: activateConfig,
+  });
+  registerSheetSection({
+    id: `${MODULE_ID}.source-spells`,
+    host: "item",
+    part: TAB,
+    when: (app) => isSource(app.item),
+    render: renderSpells,
+    activate: activateSpells,
   });
 }
