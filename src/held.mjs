@@ -157,6 +157,13 @@ export async function triggerContingent(buff) {
 /** Actors that may hold a cast, by uuid, so the clock doesn't search every actor. */
 const holders = new Set();
 
+/** Whether an unlinked token could hold a cast, read without building its actor. */
+export function mayHold(token) {
+  if (!token.isLazyDelta) return !!token.actor;
+  if (token._source.delta?.items?.some(heldOf)) return true;
+  return getHeld(token.baseActor).length > 0;
+}
+
 function track(actor) {
   if (actor?.uuid) holders.add(actor.uuid);
 }
@@ -262,7 +269,7 @@ export function registerHeld() {
     // Held casts made in an earlier session: world actors, and the unlinked tokens of every scene.
     for (const actor of game.actors) if (getHeld(actor).length) track(actor);
     for (const scene of game.scenes) {
-      for (const token of scene.tokens) if (!token.actorLink && token.actor && getHeld(token.actor).length) track(token.actor);
+      for (const token of scene.tokens) if (!token.actorLink && mayHold(token) && getHeld(token.actor).length) track(token.actor);
     }
     if (isSweeper()) sweep(game.time.worldTime);
   });
